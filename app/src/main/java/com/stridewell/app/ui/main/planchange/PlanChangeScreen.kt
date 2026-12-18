@@ -283,6 +283,13 @@ private fun triggerLabel(trigger: DecisionTrigger): String = when (trigger) {
     DecisionTrigger.fatigue_flag -> "High fatigue detected"
     DecisionTrigger.injury_flag -> "Injury reported"
     DecisionTrigger.onboarding -> "Initial plan created"
+    DecisionTrigger.fitness_profile_updated -> "Fitness updated"
+    DecisionTrigger.block_review_drift,
+    DecisionTrigger.block_review_replan -> "Weekly review"
+    DecisionTrigger.modified_workout -> "Workout changed"
+    DecisionTrigger.cycle_completed -> "Goal completed"
+    DecisionTrigger.maintenance_extended -> "Maintenance week added"
+    DecisionTrigger.unknown -> "Plan updated"
 }
 
 private fun sectionTitleStyle() = TextStyle(

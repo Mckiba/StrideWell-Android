@@ -102,4 +102,15 @@ object FormatUtils {
 
     fun duration(seconds: Int): String =
         formatDuration(seconds)
+
+    /**
+     * Converts total seconds to a race time, always to the second.
+     * 5772 → "1:36:12",  2710 → "45:10"
+     */
+    fun formatRaceTime(seconds: Int): String {
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
 }
