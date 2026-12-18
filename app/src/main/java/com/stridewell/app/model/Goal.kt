@@ -6,6 +6,33 @@ import kotlinx.serialization.Serializable
 import kotlin.math.ceil
 
 @Serializable
+enum class CycleKind { goal, recovery }
+
+@Serializable
+enum class CycleStatus { active, completed }
+
+@Serializable
+enum class CycleGoalType { race, fitness, base_building, return_to_running }
+
+@Serializable
+enum class RaceResult { detected, manual, pending, did_not_race }
+
+/** Present once the goal's training cycle has finished. */
+@Serializable
+data class GoalCompletion(
+    val cycle_id: String? = null,
+    val completed_at: String? = null,            // Postgres timestamp, e.g. "2026-02-15 18:00:00+00"
+    val recap_status: String? = null,
+    val race_result: RaceResult? = null,         // null for non-race goals
+    val finish_time_s: Int? = null,
+    val goal_met: Boolean? = null,
+    val headline: String? = null,
+    val message: String? = null,
+    val distance_m: Double? = null,
+    val dismissed: Boolean? = null
+)
+
+@Serializable
 data class GoalSummary(
     val goal_type: String,                       // "race" | "fitness"
     val goal_race_date: String? = null,          // "YYYY-MM-DD" — null for fitness goals
@@ -17,10 +44,23 @@ data class GoalSummary(
     val weeks_remaining: Int,
     val runs_completed: Int,
     val runs_planned_to_date: Int,
-    val distance_completed_m: Double             // plan-attributable distance only
+    val distance_completed_m: Double,            // plan-attributable distance only
+
+    // Training cycle. Null when the user has no cycle or the server predates cycles.
+    val cycle_id: String? = null,
+    val cycle_kind: CycleKind? = null,
+    val cycle_status: CycleStatus? = null,
+    val cycle_goal_type: CycleGoalType? = null,
+    val goal_label: String? = null,              // e.g. "Lake Sammamish Half"
+    val goal_time_s: Int? = null,
+    val end_date: String? = null,                // "YYYY-MM-DD"
+    val days_until_end: Int? = null,             // 0 on the end day and after completion
+    val is_final_week: Boolean? = null,
+    val completion: GoalCompletion? = null
 )
 
 fun GoalSummary.goalName(): String {
+    goal_label?.takeIf { it.isNotBlank() }?.let { return it }
     goal_race_distance_label?.takeIf { it.isNotEmpty() }?.let { return it }
     val distance = goal_race_distance_m ?: return "Training Goal"
     return when {
