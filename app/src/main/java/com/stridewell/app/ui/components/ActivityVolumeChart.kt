@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,8 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stridewell.app.model.Run
 import com.stridewell.app.model.RunSummaryBucket
@@ -58,67 +61,124 @@ fun ActivityVolumeChart(
     onSelectedKeyChange: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val textMeasurer = rememberTextMeasurer()
-    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val gridColor = if (isDarkTheme) ChartGridDark else ChartGridLight
     val barColor = MaterialTheme.colorScheme.primary
-    val labelStyle = ActivityTimestampStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-    val values = remember(buckets, unitSystem) {
-        buckets.map { FormatUtils.distanceValue(it.distance_m, unitSystem) }
-    }
-    val labels = remember(buckets, range) {
-        buckets.map { DateUtils.bucketAxisLabel(range, it.key) }
+    val bars = remember(buckets, unitSystem, range, selectedKey, barColor) {
+        buckets.mapIndexed { index, bucket ->
+            VolumeBar(
+                value = FormatUtils.distanceValue(bucket.distance_m, unitSystem),
+                // A month labels every 7th day to avoid crowding.
+                label = if (range != ActivityRange.MONTH || index % 7 == 0) {
+                    DateUtils.bucketAxisLabel(range, bucket.key)
+                } else {
+                    null
+                },
+                color = barColor.copy(
+                    alpha = if (selectedKey == null || selectedKey == bucket.key) 1f else 0.35f
+                )
+            )
+        }
     }
     val currentSelectedKey by rememberUpdatedState(selectedKey)
     val currentOnSelectedKeyChange by rememberUpdatedState(onSelectedKeyChange)
 
+    VolumeBarChart(
+        bars = bars,
+        modifier = modifier.pointerInput(buckets) {
+            detectTapGestures { offset ->
+                if (buckets.isEmpty()) return@detectTapGestures
+                val slot = size.width.toFloat() / buckets.size
+                val bucket = buckets[(offset.x / slot).toInt().coerceIn(0, buckets.lastIndex)]
+                currentOnSelectedKeyChange(
+                    if (bucket.run_count == 0 || bucket.key == currentSelectedKey) null else bucket.key
+                )
+            }
+        }
+    )
+}
+
+/** One bar of a [VolumeBarChart]. A null label leaves its slot unlabelled. */
+@Immutable
+data class VolumeBar(
+    val value: Double,
+    val label: String?,
+    val color: Color,
+    val emphasizeLabel: Boolean = false
+)
+
+/**
+ * Bars over a label band, scaled to the largest value. [peakLabel] is drawn above the
+ * tallest bar; [headroom] scales the axis so it has room.
+ */
+@Composable
+fun VolumeBarChart(
+    bars: List<VolumeBar>,
+    modifier: Modifier = Modifier,
+    height: Dp = 140.dp,
+    showGrid: Boolean = true,
+    barWidthFraction: Float = 0.6f,
+    barCornerRadius: Dp = 2.dp,
+    peakLabel: String? = null,
+    headroom: Float = 1.15f,
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val gridColor = if (isDarkTheme) ChartGridDark else ChartGridLight
+    val labelStyle = ActivityTimestampStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val emphasizedLabelStyle = labelStyle.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold
+    )
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(140.dp)
-            .pointerInput(buckets) {
-                detectTapGestures { offset ->
-                    if (buckets.isEmpty()) return@detectTapGestures
-                    val slot = size.width.toFloat() / buckets.size
-                    val bucket = buckets[(offset.x / slot).toInt().coerceIn(0, buckets.lastIndex)]
-                    currentOnSelectedKeyChange(
-                        if (bucket.run_count == 0 || bucket.key == currentSelectedKey) null else bucket.key
-                    )
-                }
-            }
+            .height(height)
     ) {
         val labelBand = 20.dp.toPx()
         val plotHeight = size.height - labelBand
         val stroke = 0.5.dp.toPx()
 
-        // Six grid rows plus the plot border.
-        for (row in 0..6) {
-            val y = plotHeight * row / 6f
-            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
+        if (showGrid) {
+            // Six grid rows plus the plot border.
+            for (row in 0..6) {
+                val y = plotHeight * row / 6f
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
+            }
+            drawLine(gridColor, Offset(0f, 0f), Offset(0f, plotHeight), stroke)
+            drawLine(gridColor, Offset(size.width, 0f), Offset(size.width, plotHeight), stroke)
         }
-        drawLine(gridColor, Offset(0f, 0f), Offset(0f, plotHeight), stroke)
-        drawLine(gridColor, Offset(size.width, 0f), Offset(size.width, plotHeight), stroke)
 
-        if (buckets.isEmpty()) return@Canvas
-        val maxY = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0) * 1.15
-        val slot = size.width / buckets.size
-        val barWidth = slot * 0.6f
+        if (bars.isEmpty()) return@Canvas
+        val maxY = bars.maxOf { it.value }.coerceAtLeast(1.0) * headroom
+        val slot = size.width / bars.size
+        val barWidth = slot * barWidthFraction
+        val peakIndex = if (peakLabel != null) bars.indices.maxBy { bars[it].value } else -1
 
-        buckets.forEachIndexed { index, bucket ->
-            val barHeight = (values[index] / maxY * plotHeight).toFloat()
+        bars.forEachIndexed { index, bar ->
+            val barHeight = (bar.value / maxY * plotHeight).toFloat()
             if (barHeight > 0f) {
-                val alpha = if (selectedKey == null || selectedKey == bucket.key) 1f else 0.35f
                 drawRoundRect(
-                    color = barColor.copy(alpha = alpha),
+                    color = bar.color,
                     topLeft = Offset(slot * index + (slot - barWidth) / 2f, plotHeight - barHeight),
                     size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(2.dp.toPx())
+                    cornerRadius = CornerRadius(barCornerRadius.toPx())
                 )
             }
-            // A month labels every 7th day to avoid crowding.
-            if (range != ActivityRange.MONTH || index % 7 == 0) {
-                val measured = textMeasurer.measure(labels[index], labelStyle)
+            if (index == peakIndex && peakLabel != null && barHeight > 0f) {
+                val measured = textMeasurer.measure(peakLabel, emphasizedLabelStyle)
+                drawText(
+                    textLayoutResult = measured,
+                    topLeft = Offset(
+                        slot * index + (slot - measured.size.width) / 2f,
+                        plotHeight - barHeight - measured.size.height - 4.dp.toPx()
+                    )
+                )
+            }
+            bar.label?.let { label ->
+                val measured = textMeasurer.measure(
+                    label,
+                    if (bar.emphasizeLabel) emphasizedLabelStyle else labelStyle
+                )
                 drawText(
                     textLayoutResult = measured,
                     topLeft = Offset(

@@ -54,6 +54,8 @@ import com.stridewell.app.model.PlanDayStatus
 import com.stridewell.app.model.PlanWeekResponse
 import com.stridewell.app.model.Run
 import com.stridewell.app.model.WorkoutType
+import com.stridewell.app.model.recapCompletion
+import com.stridewell.app.model.visibleCompletion
 import com.stridewell.app.ui.background.heatmap.HeatmapBackgroundView
 import com.stridewell.app.ui.background.heatmap.HeatmapViewModel
 import com.stridewell.app.ui.background.weather.StormOverlayView
@@ -61,6 +63,7 @@ import com.stridewell.app.ui.background.weather.WeatherViewModel
 import com.stridewell.app.ui.components.ActivityCard
 import com.stridewell.app.ui.components.ActivityBannerView
 import com.stridewell.app.ui.components.GoalCard
+import com.stridewell.app.ui.components.GoalRecapWidget
 import com.stridewell.app.ui.components.SnapCarousel
 import com.stridewell.app.ui.components.WeatherBannerView
 import com.stridewell.app.ui.components.WorkoutCard
@@ -83,6 +86,7 @@ fun HomeScreen(
     onOpenPlanChange: (DecisionRecord?) -> Unit,
     onOpenChatWithMessage: (String) -> Unit,
     onNavigateToRunDetail: (String) -> Unit,
+    onOpenGoalRecap: (String) -> Unit,
     hasLocationPermission: Boolean,
     heatmapViewModel: HeatmapViewModel,
     weatherViewModel: WeatherViewModel,
@@ -142,6 +146,8 @@ fun HomeScreen(
                             }
                         },
                         onNavigateToRunDetail = onNavigateToRunDetail,
+                        onOpenGoalRecap = onOpenGoalRecap,
+                        onDismissGoalWidget = viewModel::dismissGoalWidget,
                     )
                 }
             }
@@ -279,6 +285,8 @@ private fun HomeContent(
     onOpenReflection: () -> Unit,
     onWorkoutClick: (PlanDay) -> Unit,
     onNavigateToRunDetail: (String) -> Unit,
+    onOpenGoalRecap: (String) -> Unit,
+    onDismissGoalWidget: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val cards = remember(
@@ -378,9 +386,11 @@ private fun HomeContent(
 
         uiState.goalSummary?.let { goal ->
             item {
+                val recapCycleId = goal.recapCompletion()?.cycle_id
                 GoalCard(
                     summary = goal,
-                    unitSystem = uiState.unitSystem
+                    unitSystem = uiState.unitSystem,
+                    onClick = recapCycleId?.let { cycleId -> { onOpenGoalRecap(cycleId) } }
                 )
             }
         }
@@ -388,6 +398,17 @@ private fun HomeContent(
         item {
             if (cards.isNotEmpty()) {
                 BannerCarousel(cards)
+            }
+        }
+
+        uiState.goalSummary?.visibleCompletion()?.let { completion ->
+            val cycleId = completion.cycle_id.orEmpty()
+            item(key = "goal-widget-$cycleId") {
+                GoalRecapWidget(
+                    completion = completion,
+                    onOpen = { onOpenGoalRecap(cycleId) },
+                    onDismiss = { onDismissGoalWidget(cycleId) }
+                )
             }
         }
 

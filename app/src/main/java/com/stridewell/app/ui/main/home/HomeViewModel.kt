@@ -8,6 +8,7 @@ import com.stridewell.app.data.ConnectivityRepository
 import com.stridewell.app.data.HomeCardsRepository
 import com.stridewell.app.data.LocationRepository
 import com.stridewell.app.data.PlanRepository
+import com.stridewell.app.data.RecapRepository
 import com.stridewell.app.data.RunsRepository
 import com.stridewell.app.data.SettingsRepository
 import com.stridewell.app.model.DecisionRecord
@@ -36,7 +37,8 @@ class HomeViewModel @Inject constructor(
     private val activityRepository: ActivityRepository,
     private val connectivityRepository: ConnectivityRepository,
     private val homeCardsRepository: HomeCardsRepository,
-    private val locationRepository: LocationRepository
+    private val locationRepository: LocationRepository,
+    private val recapRepository: RecapRepository
 ) : ViewModel() {
 
     private data class BaseInputs(
@@ -153,6 +155,13 @@ class HomeViewModel @Inject constructor(
     fun dismissActivityBanner() {
         viewModelScope.launch {
             activityRepository.dismissBanner()
+        }
+    }
+
+    /** Closes the home goal widget for [cycleId]. */
+    fun dismissGoalWidget(cycleId: String) {
+        viewModelScope.launch {
+            recapRepository.dismiss(cycleId)
         }
     }
 

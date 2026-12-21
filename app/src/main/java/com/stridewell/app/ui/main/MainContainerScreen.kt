@@ -67,6 +67,7 @@ enum class MainTab(
 fun MainContainerScreen(
     onOpenPlanChange: (DecisionRecord?) -> Unit,
     onNavigateToRunDetail: (String) -> Unit,
+    onOpenGoalRecap: (String) -> Unit,
     onOpenFitnessProfile: () -> Unit,
     onOpenWeeklySummary: () -> Unit,
     notificationDeepLinkFlow: MutableStateFlow<String?>,
@@ -162,6 +163,7 @@ fun MainContainerScreen(
                         selectedTab = MainTab.Chat
                     },
                     onNavigateToRunDetail = onNavigateToRunDetail,
+                    onOpenGoalRecap = onOpenGoalRecap,
                     hasLocationPermission = hasLocationPermission,
                     heatmapViewModel = heatmapViewModel,
                     weatherViewModel = weatherViewModel,

@@ -44,6 +44,7 @@ class StridewellFirebaseMessagingService : FirebaseMessagingService() {
         val deepLink = message.data["deep_link"] ?: "home"
         val runId = message.data["run_id"]
         val planVersionId = message.data["plan_version_id"]
+        val cycleId = message.data["cycle_id"]
         val title = message.notification?.title ?: message.data["title"]
         val body = message.notification?.body ?: message.data["body"] ?: ""
 
@@ -66,6 +67,7 @@ class StridewellFirebaseMessagingService : FirebaseMessagingService() {
             deepLink   = deepLink,
             runId      = runId,
             planVersionId = planVersionId,
+            cycleId    = cycleId,
         )
     }
 }

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.stridewell.app.api.AnalysisApi
 import com.stridewell.app.api.AuthApi
 import com.stridewell.app.api.ChatApi
+import com.stridewell.app.api.CyclesApi
 import com.stridewell.app.api.HomeCardsApi
 import com.stridewell.app.api.NotificationsApi
 import com.stridewell.app.api.OnboardingApi
@@ -128,6 +129,11 @@ object AppModule {
     fun provideHomeCardsApi(retrofit: Retrofit): HomeCardsApi =
         retrofit.create(HomeCardsApi::class.java)
 
+    @Provides
+    @Singleton
+    fun provideCyclesApi(retrofit: Retrofit): CyclesApi =
+        retrofit.create(CyclesApi::class.java)
+
     // ── DataStore ─────────────────────────────────────────────────────────────
 
     @Provides
@@ -212,4 +218,13 @@ object AppModule {
     @Singleton
     @Named("chatEntryMessage")
     fun provideChatEntryMessageFlow(): MutableStateFlow<String?> = MutableStateFlow(null)
+
+    /**
+     * Cycle id from a "goal recap ready" notification tap.
+     * MainActivity emits it; StridewellNavHost opens the recap once the user is signed in.
+     */
+    @Provides
+    @Singleton
+    @Named("recapCycleId")
+    fun provideRecapCycleIdFlow(): MutableStateFlow<String?> = MutableStateFlow(null)
 }

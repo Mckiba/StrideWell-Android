@@ -22,15 +22,26 @@ enum class RaceResult { detected, manual, pending, did_not_race }
 data class GoalCompletion(
     val cycle_id: String? = null,
     val completed_at: String? = null,            // Postgres timestamp, e.g. "2026-02-15 18:00:00+00"
-    val recap_status: String? = null,
+    val recap_status: RecapStatus? = null,       // null when the cycle has no recap
     val race_result: RaceResult? = null,         // null for non-race goals
     val finish_time_s: Int? = null,
     val goal_met: Boolean? = null,
     val headline: String? = null,
     val message: String? = null,
     val distance_m: Double? = null,
-    val dismissed: Boolean? = null
+    val dismissed: Boolean? = null               // true once the widget is closed, or 14 days after completion
 )
+
+/** The completion to show in the home goal widget, or null when there is none to show. */
+fun GoalSummary.visibleCompletion(): GoalCompletion? =
+    completion?.takeIf { it.dismissed != true && !it.cycle_id.isNullOrBlank() }
+
+/**
+ * The completion whose recap the goal card opens, or null when the card should not open one.
+ * Ignores `dismissed`: once the widget is closed, the card is the way back to the recap.
+ */
+fun GoalSummary.recapCompletion(): GoalCompletion? =
+    completion?.takeIf { it.recap_status != null && !it.cycle_id.isNullOrBlank() }
 
 @Serializable
 data class GoalSummary(

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -153,6 +154,22 @@ class PlanRepository @Inject constructor(
 
     suspend fun setGoalSummary(summary: GoalSummary?) {
         _goalSummary.value = summary
+    }
+
+    /** Fetches goal-summary and publishes it. Keeps the current value on failure. */
+    suspend fun refreshGoalSummary() {
+        when (val result = goalSummary()) {
+            is ApiResult.Success -> _goalSummary.value = result.data
+            is ApiResult.Error -> if (result.status == 404) _goalSummary.value = null
+        }
+    }
+
+    /** Shows or hides the home goal widget for [cycleId] without a network round trip. */
+    fun setCompletionDismissed(cycleId: String, dismissed: Boolean) {
+        _goalSummary.update { summary ->
+            val completion = summary?.completion?.takeIf { it.cycle_id == cycleId } ?: return@update summary
+            summary.copy(completion = completion.copy(dismissed = dismissed))
+        }
     }
 
     suspend fun cacheWeek(week: PlanWeekResponse) {
