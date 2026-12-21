@@ -45,6 +45,7 @@ class StridewellFirebaseMessagingService : FirebaseMessagingService() {
         val runId = message.data["run_id"]
         val planVersionId = message.data["plan_version_id"]
         val cycleId = message.data["cycle_id"]
+        val requestId = message.data["request_id"]
         val title = message.notification?.title ?: message.data["title"]
         val body = message.notification?.body ?: message.data["body"] ?: ""
 
@@ -68,6 +69,7 @@ class StridewellFirebaseMessagingService : FirebaseMessagingService() {
             runId      = runId,
             planVersionId = planVersionId,
             cycleId    = cycleId,
+            requestId  = requestId,
         )
     }
 }

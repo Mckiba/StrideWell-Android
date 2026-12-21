@@ -36,6 +36,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.stridewell.app.ui.main.MainContainerScreen
 import com.stridewell.app.ui.background.heatmap.HeatmapBackgroundView
 import com.stridewell.app.ui.background.heatmap.HeatmapViewModel
+import com.stridewell.app.ui.main.nextplan.NextPlanScreen
 import com.stridewell.app.ui.main.recap.GoalRecapScreen
 import com.stridewell.app.ui.main.chat.ChatViewModel
 import com.stridewell.app.ui.main.detail.RunDetailScreen
@@ -73,6 +74,7 @@ fun StridewellNavHost(
     notificationDeepLinkFlow: MutableStateFlow<String?>,
     chatEntryMessageFlow: MutableStateFlow<String?>,
     recapCycleIdFlow: MutableStateFlow<String?>,
+    nextPlanRequestIdFlow: MutableStateFlow<String?>,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController()
 ) {
@@ -139,6 +141,31 @@ fun StridewellNavHost(
                 launchSingleTop = true
             }
         }
+    }
+
+    // "Next plan ready" notification tap: the reveal on top of Main, which falls back to Home
+    // when the plan is no longer ready. Waits for a signed-in launch, like the recap push.
+    LaunchedEffect(launchState) {
+        if (launchState != LaunchViewModel.LaunchState.Authenticated) return@LaunchedEffect
+        nextPlanRequestIdFlow.filterNotNull().collect { requestId ->
+            nextPlanRequestIdFlow.value = null
+            val destination = Route.NextPlan.destination(NextPlanEntry.reveal, requestId = requestId)
+            val hasMain = runCatching { navController.getBackStackEntry(Route.Main.path) }.isSuccess
+            if (hasMain) {
+                navController.navigate(destination) { popUpTo(Route.Main.path) }
+            } else {
+                navController.navigate(Route.Main.path) { popUpTo(0) { inclusive = true } }
+                navController.navigate(destination)
+            }
+        }
+    }
+
+    // Leaves the "What's next" flow for the Home tab.
+    val exitNextPlanToHome: () -> Unit = {
+        if (!navController.popBackStack(Route.Main.path, inclusive = false)) {
+            navController.navigate(Route.Main.path) { popUpTo(0) { inclusive = true } }
+        }
+        notificationDeepLinkFlow.value = "home"
     }
 
     NavHost(
@@ -297,6 +324,9 @@ fun StridewellNavHost(
                 onOpenGoalRecap = { cycleId ->
                     Route.GoalRecap.destination(cycleId)?.let { navController.navigate(it) }
                 },
+                onChooseNextGoal = { cycleId ->
+                    navController.navigate(Route.NextPlan.destination(NextPlanEntry.choose, cycleId = cycleId))
+                },
                 onOpenFitnessProfile = { navController.navigate(Route.FitnessProfile.path) },
                 onOpenWeeklySummary  = { navController.navigate(Route.WeeklySummary.path) },
                 notificationDeepLinkFlow = notificationDeepLinkFlow,
@@ -370,6 +400,9 @@ fun StridewellNavHost(
                         navController.navigate(Route.Main.path) { popUpTo(0) { inclusive = true } }
                     }
                 },
+                onOpenNextPlan = { entry, cycleId ->
+                    navController.navigate(Route.NextPlan.destination(entry, cycleId = cycleId))
+                },
                 background = {
                     heatmapViewModel?.let {
                         HeatmapBackgroundView(
@@ -379,6 +412,31 @@ fun StridewellNavHost(
                         )
                     }
                 }
+            )
+        }
+
+        composable(
+            route = Route.NextPlan.path,
+            arguments = listOf(
+                navArgument(Route.NextPlan.argEntry) {
+                    type = NavType.StringType
+                    defaultValue = NextPlanEntry.choose.name
+                },
+                navArgument(Route.NextPlan.argCycleId) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument(Route.NextPlan.argRequestId) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) {
+            NextPlanScreen(
+                onClose = { navController.popBackStack() },
+                onExitToHome = exitNextPlanToHome
             )
         }
     }

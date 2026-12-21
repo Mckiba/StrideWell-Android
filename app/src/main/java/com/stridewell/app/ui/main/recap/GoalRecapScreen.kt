@@ -55,11 +55,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.NextChoice
 import com.stridewell.app.model.RaceResult
 import com.stridewell.app.model.RecapStats
 import com.stridewell.app.ui.components.VolumeBar
 import com.stridewell.app.ui.components.VolumeBarChart
 import com.stridewell.app.ui.components.skeleton.SkeletonBlock
+import com.stridewell.app.navigation.NextPlanEntry
+import com.stridewell.app.ui.main.nextplan.ActiveBuild
+import com.stridewell.app.ui.main.nextplan.WhatsNextSection
+import com.stridewell.app.ui.main.nextplan.WhatsNextState
+import com.stridewell.app.ui.main.nextplan.withRecap
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.Content
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.EntryMode
 import com.stridewell.app.ui.theme.CornerRadius
@@ -71,13 +77,15 @@ import com.stridewell.app.util.UnitSystem
 
 /**
  * Goal recap for a completed training cycle: race result (or result entry while pending),
- * plan in numbers, weekly volume, fitness gains, the coach's review and a way into chat.
+ * plan in numbers, weekly volume, fitness gains, the coach's review, a way into chat and,
+ * while the athlete is between goals, "What's next?".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalRecapScreen(
     onBack: () -> Unit,
     onOpenChat: () -> Unit,
+    onOpenNextPlan: (entry: NextPlanEntry, cycleId: String) -> Unit,
     modifier: Modifier = Modifier,
     background: @Composable () -> Unit = {},
     viewModel: GoalRecapViewModel = hiltViewModel()
@@ -87,6 +95,9 @@ fun GoalRecapScreen(
 
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.pollWhilePending() }
+    }
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.refreshNextPlan() }
     }
 
     Box(
@@ -113,7 +124,19 @@ fun GoalRecapScreen(
                 onAskCoach = {
                     viewModel.askCoach()
                     onOpenChat()
-                }
+                },
+                whatsNext = uiState.whatsNext.takeIf { uiState.showsWhatsNext },
+                onSelectNext = viewModel::selectNext,
+                onContinueNext = {
+                    when (uiState.whatsNext.selection) {
+                        NextChoice.race -> onOpenNextPlan(NextPlanEntry.race, viewModel.cycleId)
+                        NextChoice.fitness -> onOpenNextPlan(NextPlanEntry.fitness, viewModel.cycleId)
+                        NextChoice.maintain -> viewModel.recordMaintain()
+                        null -> Unit
+                    }
+                },
+                onOpenNextBuild = { onOpenNextPlan(NextPlanEntry.choose, viewModel.cycleId) },
+                onChooseAgain = viewModel::chooseAgain
             )
         }
     }
@@ -138,7 +161,7 @@ fun GoalRecapScreen(
     }
 }
 
-/** The loaded recap. Stateless, so previews can render every state. */
+/** The loaded recap. Stateless, so previews can render every state. [whatsNext] null hides that section. */
 @Composable
 fun GoalRecapContent(
     recap: CycleRecap,
@@ -146,7 +169,12 @@ fun GoalRecapContent(
     onBack: () -> Unit,
     onOpenEntry: (EntryMode) -> Unit,
     onAskCoach: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    whatsNext: WhatsNextState? = null,
+    onSelectNext: (NextChoice) -> Unit = {},
+    onContinueNext: () -> Unit = {},
+    onOpenNextBuild: () -> Unit = {},
+    onChooseAgain: () -> Unit = {}
 ) {
     val insets = WindowInsets.systemBars.asPaddingValues()
     val stats = recap.stats
@@ -186,6 +214,19 @@ fun GoalRecapContent(
 
         item(key = "coach") { CoachReviewCard(recap = recap) }
         item(key = "ask") { AskCoachRow(recap = recap, onClick = onAskCoach) }
+
+        if (whatsNext != null) {
+            item(key = "whats-next") {
+                WhatsNextSection(
+                    state = whatsNext,
+                    onSelect = onSelectNext,
+                    onContinue = onContinueNext,
+                    onOpenBuild = onOpenNextBuild,
+                    onChooseAgain = onChooseAgain,
+                    modifier = Modifier.padding(top = Spacing.md)
+                )
+            }
+        }
     }
 }
 
@@ -693,7 +734,12 @@ private fun recapStyle(weight: FontWeight, size: TextUnit, lineHeight: TextUnit)
 // MARK: - Previews
 
 @Composable
-private fun RecapPreviewFrame(recap: CycleRecap, unitSystem: UnitSystem, darkTheme: Boolean = false) {
+private fun RecapPreviewFrame(
+    recap: CycleRecap,
+    unitSystem: UnitSystem,
+    darkTheme: Boolean = false,
+    whatsNext: WhatsNextState? = null
+) {
     StridewellTheme(darkTheme = darkTheme) {
         Box(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
             GoalRecapContent(
@@ -701,10 +747,27 @@ private fun RecapPreviewFrame(recap: CycleRecap, unitSystem: UnitSystem, darkThe
                 unitSystem = unitSystem,
                 onBack = {},
                 onOpenEntry = {},
-                onAskCoach = {}
+                onAskCoach = {},
+                whatsNext = whatsNext
             )
         }
     }
+}
+
+@Preview(name = "What's next, coach's pick", heightDp = 3000)
+@Composable
+private fun GoalRecapWhatsNextPreview() {
+    RecapPreviewFrame(RecapPreviewData.ready, UnitSystem.IMPERIAL, whatsNext = WhatsNextState().withRecap(RecapPreviewData.ready))
+}
+
+@Preview(name = "What's next, plan ready", heightDp = 2800)
+@Composable
+private fun GoalRecapNextPlanReadyPreview() {
+    RecapPreviewFrame(
+        RecapPreviewData.ready,
+        UnitSystem.IMPERIAL,
+        whatsNext = WhatsNextState().withRecap(RecapPreviewData.ready).copy(activeBuild = ActiveBuild.Ready)
+    )
 }
 
 @Preview(name = "Ready, imperial", heightDp = 2200)

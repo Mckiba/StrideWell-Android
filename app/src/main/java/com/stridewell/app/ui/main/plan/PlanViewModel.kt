@@ -10,6 +10,8 @@ import com.stridewell.app.data.SettingsRepository
 import com.stridewell.app.model.PlanDay
 import com.stridewell.app.model.PlanWeekResponse
 import com.stridewell.app.model.Run
+import com.stridewell.app.model.isRecovering
+import com.stridewell.app.model.recoveringFromCycleId
 import com.stridewell.app.util.DateUtils
 import com.stridewell.app.util.UnitSystem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -47,7 +49,11 @@ class PlanViewModel @Inject constructor(
         val unitSystem: UnitSystem = UnitSystem.METRIC,
         val hasPlanChanged: Boolean = false,
         val isRefreshing: Boolean = false,
-        val isOffline: Boolean = false
+        val isOffline: Boolean = false,
+        /** On the recovery cycle after a completed goal: the tab offers the next goal. */
+        val isRecovering: Boolean = false,
+        /** The completed goal the recovery follows. */
+        val recoveringFromCycleId: String? = null
     )
 
     /** Week keys with a prefetch in flight. Confined to viewModelScope's main
@@ -88,6 +94,19 @@ class PlanViewModel @Inject constructor(
                 }
             }.collect {}
         }
+        viewModelScope.launch {
+            planRepository.goalSummary.collect { summary ->
+                _uiState.update {
+                    it.copy(
+                        isRecovering = summary?.isRecovering == true,
+                        recoveringFromCycleId = summary?.recoveringFromCycleId()
+                    )
+                }
+            }
+        }
+        if (planRepository.goalSummary.value == null) {
+            viewModelScope.launch { planRepository.refreshGoalSummary() }
+        }
         loadWeek(DateUtils.mondayOfWeek(containing = Date()))
     }
 
@@ -96,6 +115,7 @@ class PlanViewModel @Inject constructor(
     }
 
     fun pullToRefresh() {
+        viewModelScope.launch { planRepository.refreshGoalSummary() }
         loadWeek(_uiState.value.selectedMonday, forceRefresh = true, pullToRefresh = true)
     }
 

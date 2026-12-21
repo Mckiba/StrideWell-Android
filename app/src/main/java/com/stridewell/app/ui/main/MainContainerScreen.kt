@@ -68,6 +68,7 @@ fun MainContainerScreen(
     onOpenPlanChange: (DecisionRecord?) -> Unit,
     onNavigateToRunDetail: (String) -> Unit,
     onOpenGoalRecap: (String) -> Unit,
+    onChooseNextGoal: (cycleId: String?) -> Unit,
     onOpenFitnessProfile: () -> Unit,
     onOpenWeeklySummary: () -> Unit,
     notificationDeepLinkFlow: MutableStateFlow<String?>,
@@ -173,6 +174,7 @@ fun MainContainerScreen(
                     onOpenPlanChange = { onOpenPlanChange(null) },
                     onOpenWeeklySummary = onOpenWeeklySummary,
                     onNavigateToRunDetail = onNavigateToRunDetail,
+                    onChooseNextGoal = onChooseNextGoal,
                     hasLocationPermission = hasLocationPermission,
                     heatmapViewModel = heatmapViewModel,
                     modifier = Modifier
