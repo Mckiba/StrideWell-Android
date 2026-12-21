@@ -32,6 +32,28 @@ val CycleRecap.awaitsRaceResult: Boolean
 val CycleRecap.isRace: Boolean
     get() = (goal_type ?: stats?.goal?.goal_type) == CycleGoalType.race
 
+enum class RaceCard { Entry, DidNotRace, Loading, Finished }
+
+/**
+ * What the race result card shows, or null for goals without a race. A result the server
+ * already has reaches the stats only when the recap is rebuilt, so the card waits for that.
+ */
+fun CycleRecap.raceCard(): RaceCard? {
+    if (!isRace) return null
+    return when (race_result) {
+        RaceResult.pending -> RaceCard.Entry
+        RaceResult.did_not_race -> RaceCard.DidNotRace
+        else -> {
+            val goal = stats?.goal
+            when {
+                goal == null -> RaceCard.Loading
+                goal.race_result == RaceResult.pending && status == RecapStatus.pending -> RaceCard.Loading
+                else -> RaceCard.Finished
+            }
+        }
+    }
+}
+
 /** A goal counts as completed unless the race result is pending or the race was not run. */
 private fun goalCompleted(result: RaceResult?): Boolean =
     result != RaceResult.pending && result != RaceResult.did_not_race

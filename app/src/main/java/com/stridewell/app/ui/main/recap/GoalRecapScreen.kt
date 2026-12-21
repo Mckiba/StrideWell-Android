@@ -163,8 +163,10 @@ fun GoalRecapContent(
     ) {
         item(key = "header") { RecapHeader(recap = recap, onBack = onBack) }
 
-        if (recap.isRace) {
-            item(key = "race") { RaceResultCard(recap = recap, unitSystem = unitSystem, onOpenEntry = onOpenEntry) }
+        recap.raceCard()?.let { card ->
+            item(key = "race") {
+                RaceResultCard(card = card, recap = recap, unitSystem = unitSystem, onOpenEntry = onOpenEntry)
+            }
         }
 
         if (stats != null) {
@@ -257,19 +259,21 @@ private fun RecapMessage(onBack: () -> Unit, content: @Composable ColumnScope.()
 
 @Composable
 private fun RaceResultCard(
+    card: RaceCard,
     recap: CycleRecap,
     unitSystem: UnitSystem,
     onOpenEntry: (EntryMode) -> Unit
 ) {
     RecapCard {
         RecapSectionLabel("Race result")
-        when (recap.race_result) {
-            RaceResult.pending -> RaceResultEntryOptions(onOpenEntry)
-            RaceResult.did_not_race -> {
+        when (card) {
+            RaceCard.Entry -> RaceResultEntryOptions(onOpenEntry)
+            RaceCard.DidNotRace -> {
                 RecapSectionTitle(didNotRaceTitle(recap.did_not_race_reason))
                 recap.message?.let { RecapBodyText(it) }
             }
-            else -> FinishedRace(recap, unitSystem)
+            RaceCard.Loading -> SkeletonBlock(height = 44.dp, width = 160.dp)
+            RaceCard.Finished -> FinishedRace(recap, unitSystem)
         }
     }
 }
@@ -731,6 +735,12 @@ private fun GoalRecapNarrativeFailedPreview() {
 @Composable
 private fun GoalRecapWritingPreview() {
     RecapPreviewFrame(RecapPreviewData.writing, UnitSystem.METRIC)
+}
+
+@Preview(name = "Result saved, stats rebuilding", heightDp = 2000)
+@Composable
+private fun GoalRecapRebuildingPreview() {
+    RecapPreviewFrame(RecapPreviewData.rebuilding, UnitSystem.IMPERIAL)
 }
 
 @Preview(name = "Race postponed", heightDp = 2000)

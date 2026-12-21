@@ -131,6 +131,14 @@ internal object RecapPreviewData {
     /** Ready, but the coach's review could not be written. */
     val narrativeFailed = ready.copy(narrative = null)
 
+    /** Reopened after the result was saved, before the stats are rebuilt. */
+    val rebuilding = resultPending.copy(
+        status = RecapStatus.pending,
+        race_result = RaceResult.manual,
+        headline = "You crushed it.",
+        message = "You finished in 1:36:12, 3:48 under your goal."
+    )
+
     /** Result just recorded; the review is being written. */
     val writing = ready.copy(status = RecapStatus.pending, narrative = null)
 

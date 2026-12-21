@@ -254,6 +254,8 @@ class GoalRecapViewModelTest {
         assertFalse(vm.uiState.value.submitting)
         assertEquals(5_900, vm.recap.stats?.goal?.finish_time_s)
         assertEquals(100, vm.recap.stats?.goal?.margin_s)
+        assertEquals(279.7, vm.recap.stats?.goal?.avg_pace_s_per_km ?: 0.0, 0.0)
+        assertEquals(RaceCard.Finished, vm.recap.raceCard())
         assertEquals(CoachReviewState.Writing, vm.recap.coachReviewState())
     }
 
@@ -278,6 +280,7 @@ class GoalRecapViewModelTest {
         runCurrent()
         assertEquals(5_900, vm.recap.stats?.goal?.finish_time_s)
         assertEquals(RecapStatus.pending, vm.recap.status)
+        assertEquals(RaceCard.Finished, vm.recap.raceCard())
 
         source.reply(rebuilt)
         vm.load()
@@ -299,6 +302,7 @@ class GoalRecapViewModelTest {
 
         assertEquals(RecapStatus.failed, vm.recap.status)
         assertEquals(5_900, vm.recap.stats?.goal?.finish_time_s)
+        assertEquals(RaceCard.Finished, vm.recap.raceCard())
         assertEquals(CoachReviewState.Fallback, vm.recap.coachReviewState())
     }
 

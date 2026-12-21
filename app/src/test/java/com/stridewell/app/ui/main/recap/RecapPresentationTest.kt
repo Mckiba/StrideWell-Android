@@ -162,6 +162,35 @@ class RecapPresentationTest {
         assertEquals("You crushed it.", recorded.headline)
         assertNull(recorded.narrative)
         assertEquals(CoachReviewState.Writing, recorded.coachReviewState())
+        assertEquals(279.7, recorded.stats?.goal?.avg_pace_s_per_km ?: 0.0, 0.0)
+        assertEquals(RaceCard.Finished, recorded.raceCard())
+    }
+
+    @Test
+    fun racePace_matchesTheServerRounding() {
+        assertEquals(279.7, racePace(5_900, 21_097.5) ?: 0.0, 0.0)
+        assertEquals(300.0, racePace(3_000, 10_000.0) ?: 0.0, 0.0)
+        assertNull(racePace(5_900, null))
+        assertNull(racePace(5_900, 0.0))
+        assertNull(racePace(0, 21_097.5))
+    }
+
+    // MARK: - Race card
+
+    @Test
+    fun raceCard_followsTheResultAndTheRebuild() {
+        assertEquals(RaceCard.Entry, RecapPreviewData.resultPending.raceCard())
+        assertEquals(RaceCard.DidNotRace, RecapPreviewData.postponed.raceCard())
+        assertEquals(RaceCard.Finished, RecapPreviewData.ready.raceCard())
+        assertEquals(RaceCard.Finished, RecapPreviewData.writing.raceCard())
+        assertNull(RecapPreviewData.nonRace.raceCard())
+    }
+
+    @Test
+    fun raceCard_waitsForTheRebuiltStats() {
+        assertEquals(RaceCard.Loading, RecapPreviewData.rebuilding.raceCard())
+        assertEquals(RaceCard.Loading, RecapPreviewData.building.raceCard())
+        assertEquals(RaceCard.Finished, RecapPreviewData.rebuilding.copy(status = RecapStatus.failed).raceCard())
     }
 
     // MARK: - Plan in numbers

@@ -242,6 +242,12 @@ private fun CycleRecap.hasRebuiltResult(): Boolean {
     return result != null && result != RaceResult.pending
 }
 
+/** Seconds per km over the race distance, to 0.1 s, as the rebuilt stats will have it. */
+internal fun racePace(finishS: Int, distanceM: Double?): Double? {
+    if (distanceM == null || distanceM <= 0 || finishS <= 0) return null
+    return Math.round(finishS / (distanceM / 1000) * 10) / 10.0
+}
+
 /** The recap with a just-recorded race result applied, ahead of the rebuilt stats. */
 internal fun CycleRecap.withRecorded(result: RaceResultResponse): CycleRecap {
     val goal = stats?.goal
@@ -252,7 +258,7 @@ internal fun CycleRecap.withRecorded(result: RaceResultResponse): CycleRecap {
         finish_time_s = finish,
         goal_met = result.goal_met,
         margin_s = if (goal.goal_time_s != null && finish != null) goal.goal_time_s - finish else null,
-        avg_pace_s_per_km = null,
+        avg_pace_s_per_km = finish?.let { racePace(it, goal.distance_m) },
         splits = emptyList(),
         negative_split = null
     )
