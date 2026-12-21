@@ -1,6 +1,11 @@
 package com.stridewell.app.api
 
+import com.stridewell.app.model.ConfirmNextPlanRequest
+import com.stridewell.app.model.ConfirmNextPlanResponse
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.NextPlanChoiceResponse
+import com.stridewell.app.model.NextPlanRequest
+import com.stridewell.app.model.NextPlanStatusResponse
 import com.stridewell.app.model.RaceResultRequest
 import com.stridewell.app.model.RaceResultResponse
 import retrofit2.Response
@@ -29,4 +34,18 @@ interface CyclesApi {
         @Path("id") cycleId: String,
         @Body body: RaceResultRequest
     ): Response<RaceResultResponse>
+
+    /**
+     * 202 for race and fitness (a build starts), 200 for maintain. 400 invalid body or race date,
+     * 409 not on the recovery cycle after a completed goal or a build is running, 503 not queued.
+     */
+    @POST("cycles/next")
+    suspend fun chooseNext(@Body body: NextPlanRequest): Response<NextPlanChoiceResponse>
+
+    @GET("cycles/next/status")
+    suspend fun nextStatus(): Response<NextPlanStatusResponse>
+
+    /** 400 missing id or not the ready version, 404 no request, 409 not ready or no longer on recovery. */
+    @POST("cycles/next/confirm")
+    suspend fun confirmNext(@Body body: ConfirmNextPlanRequest): Response<ConfirmNextPlanResponse>
 }

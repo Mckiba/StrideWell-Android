@@ -43,6 +43,16 @@ fun GoalSummary.visibleCompletion(): GoalCompletion? =
 fun GoalSummary.recapCompletion(): GoalCompletion? =
     completion?.takeIf { it.recap_status != null && !it.cycle_id.isNullOrBlank() }
 
+/** True while the athlete is on the recovery cycle that follows a completed goal. */
+val GoalSummary.isRecovering: Boolean
+    get() = cycle_kind == CycleKind.recovery
+
+/** The completed goal the current recovery cycle follows, or null when not recovering. */
+fun GoalSummary.recoveringFromCycleId(): String? {
+    if (!isRecovering) return null
+    return (completion?.cycle_id ?: cycle_id)?.takeIf { it.isNotBlank() }
+}
+
 @Serializable
 data class GoalSummary(
     val goal_type: String,                       // "race" | "fitness"

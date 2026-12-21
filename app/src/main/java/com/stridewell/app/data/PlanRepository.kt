@@ -11,13 +11,17 @@ import com.stridewell.app.model.LatestDecisionResponse
 import com.stridewell.app.model.PlanDay
 import com.stridewell.app.model.PlanVersionResponse
 import com.stridewell.app.model.PlanWeekResponse
+import com.stridewell.app.util.DateUtils
 import java.io.IOException
+import java.util.Date
 import javax.inject.Named
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -159,6 +163,31 @@ class PlanRepository @Inject constructor(
     /** Fetches goal-summary and publishes it. Keeps the current value on failure. */
     suspend fun refreshGoalSummary() {
         when (val result = goalSummary()) {
+            is ApiResult.Success -> _goalSummary.value = result.data
+            is ApiResult.Error -> if (result.status == 404) _goalSummary.value = null
+        }
+    }
+
+    /**
+     * Reloads today, this week, next week and goal-summary after [planVersionId] became the
+     * athlete's plan. The change is the athlete's own, so it is marked seen.
+     */
+    suspend fun reloadForNewPlan(planVersionId: String): Unit = coroutineScope {
+        _weekCache.value = emptyMap()
+        weekCacheVersionId = planVersionId
+        _currentPlanVersionId.value = planVersionId
+        markPlanChangeSeen(planVersionId)
+
+        val thisMonday = DateUtils.mondayOfWeek(containing = Date())
+        val todayResult = async { today() }
+        val thisWeekResult = async { week(DateUtils.format(thisMonday)) }
+        val nextWeekResult = async { week(DateUtils.format(DateUtils.nextMonday(thisMonday))) }
+        val goalResult = async { goalSummary() }
+
+        (todayResult.await() as? ApiResult.Success)?.let { _todayPlanDay.value = it.data }
+        (thisWeekResult.await() as? ApiResult.Success)?.let { setWeekData(it.data) }
+        (nextWeekResult.await() as? ApiResult.Success)?.let { cacheWeek(it.data) }
+        when (val result = goalResult.await()) {
             is ApiResult.Success -> _goalSummary.value = result.data
             is ApiResult.Error -> if (result.status == 404) _goalSummary.value = null
         }
