@@ -55,10 +55,15 @@ class RecapRepository @Inject constructor(
         return result
     }
 
-    /** Records the race result, then refreshes goal-summary so the home card and widget follow. */
+    /**
+     * Records the race result, then refreshes goal-summary so the home card and widget follow.
+     * A 409 means the result was already recorded elsewhere, so goal-summary is refreshed then too.
+     */
     override suspend fun recordRaceResult(cycleId: String, request: RaceResultRequest): ApiResult<RaceResultResponse> {
         val result = safeCall { cyclesApi.recordRaceResult(cycleId, request) }
-        if (result is ApiResult.Success) planRepository.refreshGoalSummary()
+        if (result is ApiResult.Success || (result as? ApiResult.Error)?.status == 409) {
+            planRepository.refreshGoalSummary()
+        }
         return result
     }
 
