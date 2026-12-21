@@ -9,6 +9,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.stridewell.app.MainActivity
 
+/** Push deep link that opens the goal recap of the `cycle_id` sent alongside it. */
+const val RECAP_DEEP_LINK = "goal_recap"
+
 object NotificationHelper {
 
     private const val CHANNEL_ID = "stridewell_training"
@@ -31,7 +34,8 @@ object NotificationHelper {
         deepLink: String,
         runId: String? = null,
         planVersionId: String? = null,
-        notificationId: Int = deepLink.hashCode(),
+        cycleId: String? = null,
+        notificationId: Int = (cycleId ?: deepLink).hashCode(),
     ) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -39,6 +43,7 @@ object NotificationHelper {
             putExtra("body", body)
             runId?.let { putExtra("run_id", it) }
             planVersionId?.let { putExtra("plan_version_id", it) }
+            cycleId?.let { putExtra("cycle_id", it) }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

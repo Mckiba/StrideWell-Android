@@ -104,6 +104,16 @@ object FormatUtils {
         formatDuration(seconds)
 
     /**
+     * Converts total seconds to hours and minutes for long totals.
+     * 153_998 → "42h 46m",  2_700 → "45m"
+     */
+    fun formatHoursMinutes(seconds: Int): String {
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        return if (h > 0) "${h}h ${m}m" else "${m}m"
+    }
+
+    /**
      * Converts total seconds to a race time, always to the second.
      * 5772 → "1:36:12",  2710 → "45:10"
      */

@@ -17,6 +17,7 @@ import com.stridewell.app.data.PlanRepository
 import com.stridewell.app.data.SessionTeardown
 import com.stridewell.app.data.SettingsRepository
 import com.stridewell.app.navigation.StridewellNavHost
+import com.stridewell.app.notifications.RECAP_DEEP_LINK
 import com.stridewell.app.ui.auth.LaunchViewModel
 import com.stridewell.app.ui.theme.StridewellTheme
 import com.stridewell.app.util.AppTheme
@@ -61,6 +62,11 @@ class MainActivity : ComponentActivity() {
     @Inject
     @Named("notificationDeepLink")
     lateinit var notificationDeepLinkFlow: MutableStateFlow<String?>
+
+    /** Receives the cycle id from a "goal recap ready" notification tap. */
+    @Inject
+    @Named("recapCycleId")
+    lateinit var recapCycleIdFlow: MutableStateFlow<String?>
 
     /** Shared event for opening chat with an auto-sent message. */
     @Inject
@@ -110,6 +116,7 @@ class MainActivity : ComponentActivity() {
                     unauthorizedFlow          = unauthorizedFlow,
                     notificationDeepLinkFlow  = notificationDeepLinkFlow,
                     chatEntryMessageFlow      = chatEntryMessageFlow,
+                    recapCycleIdFlow          = recapCycleIdFlow,
                 )
             }
         }
@@ -145,8 +152,12 @@ class MainActivity : ComponentActivity() {
         if (!planVersionId.isNullOrBlank()) {
             planRepository.setCurrentPlanVersionId(planVersionId)
         }
-        if (!deepLink.isNullOrBlank()) {
-            notificationDeepLinkFlow.value = deepLink
+        val cycleId = intent.extras?.getString("cycle_id")
+        when {
+            deepLink == RECAP_DEEP_LINK && !cycleId.isNullOrBlank() -> recapCycleIdFlow.value = cycleId
+            // A recap link without its cycle id has nowhere to go but Home.
+            deepLink == RECAP_DEEP_LINK -> notificationDeepLinkFlow.value = "home"
+            !deepLink.isNullOrBlank() -> notificationDeepLinkFlow.value = deepLink
         }
     }
 

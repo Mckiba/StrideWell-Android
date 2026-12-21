@@ -3,6 +3,7 @@ package com.stridewell.app.model
 import com.stridewell.app.api.appJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GoalSummaryTest {
@@ -92,5 +93,39 @@ class GoalSummaryTest {
         assertNull(summary.cycle_kind)
         assertNull(summary.cycle_status)
         assertEquals(GoalCompletion(), summary.completion)
+    }
+
+    // MARK: - Goal card opens the recap
+
+    private fun withCompletion(completion: String): GoalSummary = decode(
+        """, "cycle_id": "cyc_1", "cycle_status": "completed", "is_final_week": false, "completion": $completion"""
+    )
+
+    @Test
+    fun goalCard_opensADismissedReadyRecap() {
+        val summary = withCompletion("""{ "cycle_id": "cyc_1", "recap_status": "ready", "dismissed": true }""")
+        assertEquals("cyc_1", summary.recapCompletion()?.cycle_id)
+        assertNull(summary.visibleCompletion())
+    }
+
+    @Test
+    fun goalCard_opensARecapAwaitingTheRaceResult() {
+        val summary = withCompletion(
+            """{ "cycle_id": "cyc_1", "recap_status": "pending", "race_result": "pending", "dismissed": false }"""
+        )
+        assertEquals("cyc_1", summary.recapCompletion()?.cycle_id)
+    }
+
+    @Test
+    fun goalCard_staysInertWithoutARecap() {
+        assertNull(withCompletion("""{ "cycle_id": "cyc_1", "recap_status": null }""").recapCompletion())
+        assertNull(withCompletion("""{ "recap_status": "ready" }""").recapCompletion())
+    }
+
+    @Test
+    fun goalCard_staysInertDuringTheFinalWeek() {
+        val summary = decode(""", "cycle_id": "cyc_1", "cycle_status": "active", "is_final_week": true, "completion": null""")
+        assertTrue(summary.is_final_week == true)
+        assertNull(summary.recapCompletion())
     }
 }

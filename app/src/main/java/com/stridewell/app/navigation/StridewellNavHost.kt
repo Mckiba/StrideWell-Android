@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -31,6 +34,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.stridewell.app.ui.main.MainContainerScreen
+import com.stridewell.app.ui.background.heatmap.HeatmapBackgroundView
+import com.stridewell.app.ui.background.heatmap.HeatmapViewModel
+import com.stridewell.app.ui.main.recap.GoalRecapScreen
 import com.stridewell.app.ui.main.chat.ChatViewModel
 import com.stridewell.app.ui.main.detail.RunDetailScreen
 import com.stridewell.app.ui.main.notifications.NotificationsViewModel
@@ -57,6 +63,7 @@ import com.stridewell.app.ui.onboarding.guided.RoutinesScreen
 import com.stridewell.app.ui.onboarding.guided.SpeedworkScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.Json
 
 @Composable
@@ -65,6 +72,7 @@ fun StridewellNavHost(
     unauthorizedFlow: Flow<Unit>,
     notificationDeepLinkFlow: MutableStateFlow<String?>,
     chatEntryMessageFlow: MutableStateFlow<String?>,
+    recapCycleIdFlow: MutableStateFlow<String?>,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController()
 ) {
@@ -110,6 +118,24 @@ fun StridewellNavHost(
                         launchSingleTop = true
                     }
                 }
+            }
+        }
+    }
+
+    // "Goal recap ready" notification tap. Waits for a signed-in launch so the
+    // Main navigation above cannot clear the recap off the back stack.
+    LaunchedEffect(launchState) {
+        if (launchState != LaunchViewModel.LaunchState.Authenticated) return@LaunchedEffect
+        recapCycleIdFlow.filterNotNull().collect { cycleId ->
+            recapCycleIdFlow.value = null
+            val hasMain = runCatching { navController.getBackStackEntry(Route.Main.path) }.isSuccess
+            if (!hasMain) {
+                navController.navigate(Route.Main.path) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+            navController.navigate(Route.GoalRecap.destination(cycleId)) {
+                launchSingleTop = true
             }
         }
     }
@@ -267,6 +293,9 @@ fun StridewellNavHost(
                 onNavigateToRunDetail = { runId ->
                     navController.navigate(Route.RunDetail.destination(runId))
                 },
+                onOpenGoalRecap = { cycleId ->
+                    navController.navigate(Route.GoalRecap.destination(cycleId))
+                },
                 onOpenFitnessProfile = { navController.navigate(Route.FitnessProfile.path) },
                 onOpenWeeklySummary  = { navController.navigate(Route.WeeklySummary.path) },
                 notificationDeepLinkFlow = notificationDeepLinkFlow,
@@ -316,6 +345,41 @@ fun StridewellNavHost(
         composable(Route.WeeklySummary.path) {
             WeeklySummaryScreen(onBack = { navController.popBackStack() })
         }
+
+        // ── Plan completion ───────────────────────────────────────────────────
+
+        composable(
+            route = Route.GoalRecap.path,
+            arguments = listOf(
+                navArgument(Route.GoalRecap.argCycleId) { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val context = LocalContext.current
+            // Shares the Home heatmap, already rendered, as the recap's backdrop.
+            val mainEntry = remember(backStackEntry) {
+                runCatching { navController.getBackStackEntry(Route.Main.path) }.getOrNull()
+            }
+            val heatmapViewModel: HeatmapViewModel? = mainEntry?.let { hiltViewModel(it) }
+            val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+            GoalRecapScreen(
+                onBack = { navController.popBackStack() },
+                onOpenChat = {
+                    if (!navController.popBackStack(Route.Main.path, inclusive = false)) {
+                        navController.navigate(Route.Main.path) { popUpTo(0) { inclusive = true } }
+                    }
+                },
+                background = {
+                    heatmapViewModel?.let {
+                        HeatmapBackgroundView(
+                            hasLocationPermission = hasLocationPermission(context),
+                            isDarkTheme = isDarkTheme,
+                            heatmapViewModel = it
+                        )
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -333,3 +397,9 @@ private fun advanceOnboarding(navController: NavHostController, route: String) {
         navController.navigate(route) { launchSingleTop = true }
     }
 }
+
+private fun hasLocationPermission(context: android.content.Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED

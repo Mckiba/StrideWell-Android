@@ -50,6 +50,12 @@ sealed class Route(val path: String) {
     object FitnessProfile : Route("fitness_profile")
     object WeeklySummary  : Route("weekly_summary")
 
+    /** Goal recap for a completed training cycle. */
+    object GoalRecap : Route("goal_recap/{cycleId}") {
+        const val argCycleId = "cycleId"
+        fun destination(cycleId: String): String = "goal_recap/${android.net.Uri.encode(cycleId)}"
+    }
+
     companion object {
         fun forOnboardingStatus(status: OnboardingStatus?): String = when (status) {
             OnboardingStatus.complete,
