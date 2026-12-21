@@ -128,13 +128,14 @@ fun StridewellNavHost(
         if (launchState != LaunchViewModel.LaunchState.Authenticated) return@LaunchedEffect
         recapCycleIdFlow.filterNotNull().collect { cycleId ->
             recapCycleIdFlow.value = null
+            val destination = Route.GoalRecap.destination(cycleId) ?: return@collect
             val hasMain = runCatching { navController.getBackStackEntry(Route.Main.path) }.isSuccess
             if (!hasMain) {
                 navController.navigate(Route.Main.path) {
                     popUpTo(0) { inclusive = true }
                 }
             }
-            navController.navigate(Route.GoalRecap.destination(cycleId)) {
+            navController.navigate(destination) {
                 launchSingleTop = true
             }
         }
@@ -294,7 +295,7 @@ fun StridewellNavHost(
                     navController.navigate(Route.RunDetail.destination(runId))
                 },
                 onOpenGoalRecap = { cycleId ->
-                    navController.navigate(Route.GoalRecap.destination(cycleId))
+                    Route.GoalRecap.destination(cycleId)?.let { navController.navigate(it) }
                 },
                 onOpenFitnessProfile = { navController.navigate(Route.FitnessProfile.path) },
                 onOpenWeeklySummary  = { navController.navigate(Route.WeeklySummary.path) },

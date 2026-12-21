@@ -17,13 +17,21 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import retrofit2.Response
 
+/** What the goal recap screen reads and records. */
+interface RecapSource {
+    suspend fun recap(cycleId: String): ApiResult<CycleRecap>
+    suspend fun markSeen(cycleId: String): ApiResult<Unit>
+    suspend fun recordRaceResult(cycleId: String, request: RaceResultRequest): ApiResult<RaceResultResponse>
+    suspend fun raceRunCandidates(raceDate: String?): ApiResult<List<Run>>
+}
+
 /** Goal recap, race result and widget lifetime for a completed training cycle. */
 @Singleton
 class RecapRepository @Inject constructor(
     private val cyclesApi: CyclesApi,
     private val runsApi: RunsApi,
     private val planRepository: PlanRepository
-) {
+) : RecapSource {
 
     companion object {
         /** Days either side of race day whose runs are offered first when linking a run. */
@@ -31,10 +39,10 @@ class RecapRepository @Inject constructor(
         private const val CANDIDATE_LIMIT = 20
     }
 
-    suspend fun recap(cycleId: String): ApiResult<CycleRecap> =
+    override suspend fun recap(cycleId: String): ApiResult<CycleRecap> =
         safeCall { cyclesApi.recap(cycleId) }
 
-    suspend fun markSeen(cycleId: String): ApiResult<Unit> =
+    override suspend fun markSeen(cycleId: String): ApiResult<Unit> =
         safeCallUnit { cyclesApi.markRecapSeen(cycleId) }
 
     /** Hides the home widget straight away and restores it when the server refuses. */
@@ -48,7 +56,7 @@ class RecapRepository @Inject constructor(
     }
 
     /** Records the race result, then refreshes goal-summary so the home card and widget follow. */
-    suspend fun recordRaceResult(cycleId: String, request: RaceResultRequest): ApiResult<RaceResultResponse> {
+    override suspend fun recordRaceResult(cycleId: String, request: RaceResultRequest): ApiResult<RaceResultResponse> {
         val result = safeCall { cyclesApi.recordRaceResult(cycleId, request) }
         if (result is ApiResult.Success) planRepository.refreshGoalSummary()
         return result
@@ -58,7 +66,7 @@ class RecapRepository @Inject constructor(
      * Runs to offer for "Link a run": the runs around [raceDate] and the most recent runs.
      * Fails only when both requests fail.
      */
-    suspend fun raceRunCandidates(raceDate: String?): ApiResult<List<Run>> = coroutineScope {
+    override suspend fun raceRunCandidates(raceDate: String?): ApiResult<List<Run>> = coroutineScope {
         val window = raceDate?.let(::raceWindow)
         val aroundRace = window?.let { (from, to) ->
             async { safeCall { runsApi.recent(limit = CANDIDATE_LIMIT, dateFrom = from, dateTo = to) } }

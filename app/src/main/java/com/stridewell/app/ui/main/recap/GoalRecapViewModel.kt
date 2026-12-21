@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stridewell.app.api.ApiResult
 import com.stridewell.app.data.RecapRepository
+import com.stridewell.app.data.RecapSource
 import com.stridewell.app.data.SettingsRepository
 import com.stridewell.app.model.CycleRecap
 import com.stridewell.app.model.RaceResult
@@ -17,6 +18,8 @@ import com.stridewell.app.util.UnitSystem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import javax.inject.Named
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,12 +30,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class GoalRecapViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
-    private val recapRepository: RecapRepository,
-    settingsRepository: SettingsRepository,
-    @Named("chatEntryMessage") private val chatEntryMessageFlow: MutableStateFlow<String?>
+class GoalRecapViewModel internal constructor(
+    cycleId: String,
+    private val recapSource: RecapSource,
+    unitSystem: Flow<UnitSystem>,
+    private val chatEntryMessageFlow: MutableStateFlow<String?>
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        recapRepository: RecapRepository,
+        settingsRepository: SettingsRepository,
+        @Named("chatEntryMessage") chatEntryMessageFlow: MutableStateFlow<String?>
+    ) : this(
+        cycleId = savedStateHandle.get<String>(Route.GoalRecap.argCycleId).orEmpty(),
+        recapSource = recapRepository,
+        unitSystem = settingsRepository.unitSystem,
+        chatEntryMessageFlow = chatEntryMessageFlow
+    )
 
     sealed interface Content {
         data object Loading : Content
@@ -60,23 +76,34 @@ class GoalRecapViewModel @Inject constructor(
         val recap: CycleRecap? get() = (content as? Content.Loaded)?.recap
     }
 
-    val cycleId: String = savedStateHandle.get<String>(Route.GoalRecap.argCycleId).orEmpty()
+    val cycleId: String = cycleId.trim()
+    private val hasCycle = this.cycleId.isNotEmpty()
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     /** The result this screen recorded, shown until the rebuilt stats include it. */
     private var recorded: RaceResultResponse? = null
-    private var seenSent = false
+
+    /**
+     * Bumped by every fetch and by a recorded result. A fetched recap is applied only when
+     * nothing newer has started since its request went out.
+     */
+    private var generation = 0
+
+    private var seenConfirmed = false
+    private var markSeenJob: Job? = null
+    private var candidatesJob: Job? = null
 
     init {
         viewModelScope.launch {
-            settingsRepository.unitSystem.collect { unit -> _uiState.update { it.copy(unitSystem = unit) } }
+            unitSystem.collect { unit -> _uiState.update { it.copy(unitSystem = unit) } }
         }
-        load()
+        if (hasCycle) load() else _uiState.update { it.copy(content = Content.NotFound) }
     }
 
     fun load() {
+        if (!hasCycle) return
         viewModelScope.launch {
             if (_uiState.value.recap == null) _uiState.update { it.copy(content = Content.Loading) }
             fetch(showErrors = true)
@@ -112,10 +139,11 @@ class GoalRecapViewModel @Inject constructor(
 
     fun loadCandidates() {
         val recap = _uiState.value.recap ?: return
-        viewModelScope.launch {
+        candidatesJob?.cancel()
+        candidatesJob = viewModelScope.launch {
             _uiState.update { it.copy(candidates = Candidates.Loading) }
             val raceDate = recap.stats?.goal?.race_date ?: recap.end_date
-            val candidates = when (val result = recapRepository.raceRunCandidates(raceDate)) {
+            val candidates = when (val result = recapSource.raceRunCandidates(raceDate)) {
                 is ApiResult.Success -> Candidates.Loaded(raceRunCandidates(result.data, raceDate))
                 is ApiResult.Error -> Candidates.Error(result.message)
             }
@@ -124,12 +152,13 @@ class GoalRecapViewModel @Inject constructor(
     }
 
     fun submit(request: RaceResultRequest) {
-        if (_uiState.value.submitting) return
+        if (!hasCycle || _uiState.value.submitting) return
         viewModelScope.launch {
             _uiState.update { it.copy(submitting = true, entryError = null) }
-            when (val result = recapRepository.recordRaceResult(cycleId, request)) {
+            when (val result = recapSource.recordRaceResult(cycleId, request)) {
                 is ApiResult.Success -> {
                     recorded = result.data
+                    generation++
                     _uiState.update { state ->
                         state.copy(
                             content = state.recap?.let { Content.Loaded(it.withRecorded(result.data)) } ?: state.content,
@@ -153,14 +182,14 @@ class GoalRecapViewModel @Inject constructor(
     }
 
     private suspend fun fetch(showErrors: Boolean) {
-        when (val result = recapRepository.recap(cycleId)) {
+        val requested = ++generation
+        val result = recapSource.recap(cycleId)
+        if (requested != generation) return
+        when (result) {
             is ApiResult.Success -> {
                 val recap = mergeRecorded(result.data)
                 _uiState.update { it.copy(content = Content.Loaded(recap)) }
-                if (!seenSent && recap.seen_at == null) {
-                    seenSent = true
-                    recapRepository.markSeen(cycleId)
-                }
+                markSeenIfNeeded(recap)
             }
             is ApiResult.Error -> if (showErrors || _uiState.value.recap == null) {
                 _uiState.update {
@@ -170,14 +199,32 @@ class GoalRecapViewModel @Inject constructor(
         }
     }
 
-    /** Keeps the recorded result on screen while the server is still rebuilding the stats. */
+    /**
+     * Keeps the recorded result on screen until a fetched recap carries rebuilt stats that
+     * include it. A recap fetched from before the result was saved stays pending, so polling goes on.
+     */
     private fun mergeRecorded(recap: CycleRecap): CycleRecap {
         val local = recorded ?: return recap
-        if (recap.stats?.goal?.race_result != RaceResult.pending || recap.race_result == RaceResult.pending) {
+        if (recap.hasRebuiltResult()) {
             recorded = null
             return recap
         }
-        return recap.withRecorded(local)
+        val merged = recap.withRecorded(local)
+        if (recap.race_result == RaceResult.pending) return merged
+        return merged.copy(status = recap.status, narrative = recap.narrative)
+    }
+
+    /** Marks the recap seen once. A failed attempt is retried on the next fetch. */
+    private fun markSeenIfNeeded(recap: CycleRecap) {
+        if (seenConfirmed || markSeenJob?.isActive == true) return
+        if (recap.seen_at != null) {
+            seenConfirmed = true
+            return
+        }
+        markSeenJob = viewModelScope.launch {
+            val result = recapSource.markSeen(cycleId)
+            seenConfirmed = result is ApiResult.Success || (result as? ApiResult.Error)?.status == 404
+        }
     }
 
     private fun raceResultErrorMessage(error: ApiResult.Error): String = when (error.status) {
@@ -188,6 +235,11 @@ class GoalRecapViewModel @Inject constructor(
         422 -> "We couldn't find that run. Pick another one."
         else -> "Something went wrong. Please try again."
     }
+}
+
+private fun CycleRecap.hasRebuiltResult(): Boolean {
+    val result = stats?.goal?.race_result
+    return result != null && result != RaceResult.pending
 }
 
 /** The recap with a just-recorded race result applied, ahead of the rebuilt stats. */

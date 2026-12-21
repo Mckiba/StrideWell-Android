@@ -53,7 +53,9 @@ sealed class Route(val path: String) {
     /** Goal recap for a completed training cycle. */
     object GoalRecap : Route("goal_recap/{cycleId}") {
         const val argCycleId = "cycleId"
-        fun destination(cycleId: String): String = "goal_recap/${android.net.Uri.encode(cycleId)}"
+        /** Null for a blank id, which no recap exists for. */
+        fun destination(cycleId: String): String? =
+            cycleId.trim().takeIf { it.isNotEmpty() }?.let { "goal_recap/${android.net.Uri.encode(it)}" }
     }
 
     companion object {
