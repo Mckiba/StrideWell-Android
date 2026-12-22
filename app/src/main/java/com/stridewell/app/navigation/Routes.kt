@@ -2,6 +2,22 @@ package com.stridewell.app.navigation
 
 import com.stridewell.app.model.OnboardingStatus
 
+/** Where the "What's next" flow opens. */
+enum class NextPlanEntry {
+    /** Resumes a plan that is building or ready, else shows the options. */
+    choose,
+    /** The race goal form. */
+    race,
+    /** Starts a fitness block straight away. */
+    fitness,
+    /** The ready plan from the push; Home when it is no longer ready. */
+    reveal;
+
+    companion object {
+        fun from(raw: String?): NextPlanEntry = entries.firstOrNull { it.name == raw } ?: choose
+    }
+}
+
 /** Type-safe route definitions for the entire app. */
 sealed class Route(val path: String) {
     // Auth
@@ -56,6 +72,25 @@ sealed class Route(val path: String) {
         /** Null for a blank id, which no recap exists for. */
         fun destination(cycleId: String): String? =
             cycleId.trim().takeIf { it.isNotEmpty() }?.let { "goal_recap/${android.net.Uri.encode(it)}" }
+    }
+
+    /**
+     * The "What's next" flow after a completed goal: options, race goal, build, reveal, confirm.
+     * [argCycleId] is the completed goal, for the coach's pick and a postponed race's details.
+     * [argRequestId] comes with the "next plan ready" push.
+     */
+    object NextPlan : Route("next_plan?entry={entry}&cycleId={cycleId}&requestId={requestId}") {
+        const val basePath = "next_plan"
+        const val argEntry = "entry"
+        const val argCycleId = "cycleId"
+        const val argRequestId = "requestId"
+
+        fun destination(entry: NextPlanEntry, cycleId: String? = null, requestId: String? = null): String =
+            buildString {
+                append("$basePath?$argEntry=${entry.name}")
+                cycleId?.trim()?.takeIf { it.isNotEmpty() }?.let { append("&$argCycleId=${android.net.Uri.encode(it)}") }
+                requestId?.trim()?.takeIf { it.isNotEmpty() }?.let { append("&$argRequestId=${android.net.Uri.encode(it)}") }
+            }
     }
 
     companion object {

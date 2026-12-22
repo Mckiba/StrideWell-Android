@@ -12,6 +12,9 @@ import com.stridewell.app.MainActivity
 /** Push deep link that opens the goal recap of the `cycle_id` sent alongside it. */
 const val RECAP_DEEP_LINK = "goal_recap"
 
+/** Push deep link that opens the ready next plan of the `request_id` sent alongside it. */
+const val NEXT_PLAN_DEEP_LINK = "next_plan"
+
 object NotificationHelper {
 
     private const val CHANNEL_ID = "stridewell_training"
@@ -35,7 +38,8 @@ object NotificationHelper {
         runId: String? = null,
         planVersionId: String? = null,
         cycleId: String? = null,
-        notificationId: Int = (cycleId ?: deepLink).hashCode(),
+        requestId: String? = null,
+        notificationId: Int = (cycleId ?: requestId ?: deepLink).hashCode(),
     ) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -44,6 +48,7 @@ object NotificationHelper {
             runId?.let { putExtra("run_id", it) }
             planVersionId?.let { putExtra("plan_version_id", it) }
             cycleId?.let { putExtra("cycle_id", it) }
+            requestId?.let { putExtra("request_id", it) }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

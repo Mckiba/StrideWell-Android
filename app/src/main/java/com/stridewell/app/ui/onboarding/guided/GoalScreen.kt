@@ -7,14 +7,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +41,9 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 private data class Goal(val label: String, val value: String, val phrase: String)
-private data class RaceDistance(val label: String, val meters: Double)
+
+/** A race distance offered as a segment in the race inputs. */
+internal data class RaceDistanceOption(val label: String, val meters: Double)
 
 private val goals = listOf(
     Goal("A race", "race", "to run a race"),
@@ -46,11 +51,11 @@ private val goals = listOf(
     Goal("Build a base", "base_building", "to build a base"),
     Goal("Return to running", "return_to_running", "to return to running")
 )
-private val raceDistances = listOf(
-    RaceDistance("5K", 5000.0),
-    RaceDistance("10K", 10000.0),
-    RaceDistance("Half", 21097.0),
-    RaceDistance("Marathon", 42195.0)
+internal val standardRaceDistances = listOf(
+    RaceDistanceOption("5K", 5000.0),
+    RaceDistanceOption("10K", 10000.0),
+    RaceDistanceOption("Half", 21097.0),
+    RaceDistanceOption("Marathon", 42195.0)
 )
 private val isoDate: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)
 
@@ -100,7 +105,7 @@ fun GoalScreen(
             }
         },
         onSetRace = {
-            val label = raceDistances.firstOrNull { it.meters == raceDistanceM }?.label ?: "race"
+            val label = standardRaceDistances.firstOrNull { it.meters == raceDistanceM }?.label ?: "race"
             val dateString = isoDate.format(Instant.ofEpochMilli(raceDateMillis))
             raceHandled = true
             viewModel.submit(
@@ -187,34 +192,73 @@ private fun RaceDetailRow(
     onSetRace: () -> Unit,
     onSkipDetails: () -> Unit
 ) {
-    var showDatePicker by remember { mutableStateOf(false) }
-
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            raceDistances.forEachIndexed { index, d ->
-                SegmentedButton(
-                    selected = distanceM == d.meters,
-                    onClick = { onDistanceChange(d.meters) },
-                    shape = SegmentedButtonDefaults.itemShape(index, raceDistances.size)
-                ) { Text(d.label) }
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Race date", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { showDatePicker = true }) {
-                Text(isoDate.format(Instant.ofEpochMilli(dateMillis)))
-            }
-        }
-
+        RaceDistanceSelector(
+            options = standardRaceDistances,
+            distanceM = distanceM,
+            onDistanceChange = onDistanceChange
+        )
+        RaceDateRow(
+            label = "Race date",
+            dateText = isoDate.format(Instant.ofEpochMilli(dateMillis)),
+            selectedDateMillis = dateMillis,
+            onDateChange = onDateChange
+        )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             PrimaryButton(text = "Set race", onClick = onSetRace, modifier = Modifier.weight(1f))
             TextButton(onClick = onSkipDetails) { Text("Skip details") }
         }
     }
+}
+
+/** Segmented race distance picker, shared by onboarding and the next-race goal. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RaceDistanceSelector(
+    options: List<RaceDistanceOption>,
+    distanceM: Double,
+    onDistanceChange: (Double) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, d ->
+            SegmentedButton(
+                selected = distanceM == d.meters,
+                onClick = { onDistanceChange(d.meters) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size)
+            ) { Text(d.label, maxLines = 1) }
+        }
+    }
+}
+
+/**
+ * Label plus a button that opens a date picker, shared by onboarding and the next-race goal.
+ * [onDateChange] receives the picked day as UTC midnight milliseconds.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RaceDateRow(
+    label: String,
+    dateText: String,
+    selectedDateMillis: Long?,
+    onDateChange: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    selectableDates: SelectableDates = DatePickerDefaults.AllDates
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { showDatePicker = true }) {
+            Text(dateText)
+        }
+    }
 
     if (showDatePicker) {
-        val dateState = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = dateMillis)
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedDateMillis,
+            selectableDates = selectableDates
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {

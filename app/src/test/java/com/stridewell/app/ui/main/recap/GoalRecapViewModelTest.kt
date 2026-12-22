@@ -3,6 +3,10 @@ package com.stridewell.app.ui.main.recap
 import com.stridewell.app.api.ApiResult
 import com.stridewell.app.data.RecapSource
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.NextChoice
+import com.stridewell.app.model.NextPlanChoiceResponse
+import com.stridewell.app.model.NextPlanRequest
+import com.stridewell.app.model.NextPlanStatus
 import com.stridewell.app.model.RaceResult
 import com.stridewell.app.model.RaceResultRequest
 import com.stridewell.app.model.RaceResultResponse
@@ -11,6 +15,12 @@ import com.stridewell.app.model.Run
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.Candidates
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.Content
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.EntryMode
+import com.stridewell.app.ui.main.nextplan.ActiveBuild
+import com.stridewell.app.ui.main.nextplan.FakeNextPlanSource
+import com.stridewell.app.ui.main.nextplan.NextPlanViewModel
+import com.stridewell.app.ui.main.nextplan.activeGoalSummary
+import com.stridewell.app.ui.main.nextplan.recoveringSummary
+import com.stridewell.app.ui.main.nextplan.status
 import com.stridewell.app.util.UnitSystem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +39,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -38,6 +49,7 @@ class GoalRecapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val source = FakeRecapSource()
     private val chatEntry = MutableStateFlow<String?>(null)
+    private val nextSource = FakeNextPlanSource()
 
     /** Awaiting a race result: old stats, no narrative. */
     private val awaitingResult = RecapPreviewData.resultPending.copy(cycle_id = "cyc_1", seen_at = null)
@@ -81,7 +93,7 @@ class GoalRecapViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun viewModel(cycleId: String = "cyc_1") =
-        GoalRecapViewModel(cycleId, source, flowOf(UnitSystem.METRIC), chatEntry)
+        GoalRecapViewModel(cycleId, source, nextSource, flowOf(UnitSystem.METRIC), chatEntry)
 
     private val GoalRecapViewModel.recap: CycleRecap get() = requireNotNull(uiState.value.recap)
 
@@ -397,6 +409,125 @@ class GoalRecapViewModelTest {
         vm.askCoach()
 
         assertEquals("Let's talk about my race.", chatEntry.value)
+    }
+
+    // MARK: - What's next
+
+    private val readyRecap = RecapPreviewData.ready.copy(cycle_id = "cyc_1")
+
+    @Test
+    fun whatsNext_showsOnlyOnTheRecoveryAfterThisGoal() = runTest(dispatcher) {
+        source.reply(readyRecap)
+        nextSource.goalSummary.value = recoveringSummary("cyc_other")
+        val vm = viewModel()
+        runCurrent()
+        assertFalse(vm.uiState.value.showsWhatsNext)
+
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        runCurrent()
+        assertTrue(vm.uiState.value.showsWhatsNext)
+
+        // Confirming the next plan makes a new goal active.
+        nextSource.goalSummary.value = activeGoalSummary()
+        runCurrent()
+        assertFalse(vm.uiState.value.showsWhatsNext)
+    }
+
+    @Test
+    fun whatsNext_preselectsTheCoachsPick_butNothingWhileTheResultIsPending() = runTest(dispatcher) {
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        source.reply(readyRecap)
+        val ready = viewModel()
+        runCurrent()
+        assertEquals(NextChoice.race, ready.uiState.value.whatsNext.selection)
+
+        source.reply(awaitingResult)
+        val pending = viewModel()
+        runCurrent()
+        assertNull(pending.uiState.value.whatsNext.selection)
+        assertTrue(pending.uiState.value.whatsNext.resultPending)
+    }
+
+    @Test
+    fun maintain_isRecordedInPlace() = runTest(dispatcher) {
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        source.reply(readyRecap)
+        val vm = viewModel()
+        runCurrent()
+        nextSource.chooseReplies += ApiResult.Success(NextPlanChoiceResponse(choice = NextChoice.maintain, status = "recorded"))
+
+        vm.selectNext(NextChoice.maintain)
+        vm.recordMaintain()
+        runCurrent()
+
+        assertEquals(listOf(NextPlanRequest.maintain()), nextSource.chooseRequests)
+        assertTrue(vm.uiState.value.whatsNext.showsMaintainConfirmation)
+        assertTrue(vm.uiState.value.showsWhatsNext)
+    }
+
+    @Test
+    fun maintainWhileABuildRuns_showsTheBuild() = runTest(dispatcher) {
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        source.reply(readyRecap)
+        val vm = viewModel()
+        runCurrent()
+        nextSource.chooseReplies += ApiResult.Error(409, "A plan is already being built")
+        nextSource.statusReplies += ApiResult.Success(status(NextPlanStatus.building))
+
+        vm.selectNext(NextChoice.maintain)
+        vm.recordMaintain()
+        runCurrent()
+
+        val state = vm.uiState.value.whatsNext
+        assertEquals(ActiveBuild.Building, state.activeBuild)
+        assertFalse(state.showsOptions)
+        assertNull(state.error)
+    }
+
+    @Test
+    fun refresh_findsAReadyPlan_andChooseAgainShowsTheOptions() = runTest(dispatcher) {
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        source.reply(readyRecap)
+        val vm = viewModel()
+        runCurrent()
+        nextSource.statusReplies += ApiResult.Success(status(NextPlanStatus.ready, planVersionId = "pv_1"))
+
+        vm.refreshNextPlan()
+        runCurrent()
+        assertEquals(1, nextSource.refreshCalls)
+        assertEquals(ActiveBuild.Ready, vm.uiState.value.whatsNext.activeBuild)
+        assertFalse(vm.uiState.value.whatsNext.showsOptions)
+
+        vm.chooseAgain()
+        assertTrue(vm.uiState.value.whatsNext.showsOptions)
+    }
+
+    @Test
+    fun refresh_afterAFailedBuild_saysSo() = runTest(dispatcher) {
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        source.reply(readyRecap)
+        val vm = viewModel()
+        runCurrent()
+        nextSource.statusReplies += ApiResult.Success(status(NextPlanStatus.failed))
+
+        vm.refreshNextPlan()
+        runCurrent()
+
+        assertEquals(NextPlanViewModel.LAST_BUILD_FAILED, vm.uiState.value.whatsNext.error)
+        assertNull(vm.uiState.value.whatsNext.activeBuild)
+    }
+
+    @Test
+    fun refresh_whenNotRecovering_skipsTheStatus() = runTest(dispatcher) {
+        nextSource.goalSummary.value = activeGoalSummary()
+        source.reply(readyRecap)
+        val vm = viewModel()
+        runCurrent()
+
+        vm.refreshNextPlan()
+        runCurrent()
+
+        assertEquals(0, nextSource.statusCalls)
     }
 }
 

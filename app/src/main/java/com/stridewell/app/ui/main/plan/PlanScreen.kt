@@ -1,6 +1,8 @@
 package com.stridewell.app.ui.main.plan
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -33,8 +36,10 @@ import com.stridewell.app.ui.components.WeekNavigator
 import com.stridewell.app.ui.components.WeekOverviewCard
 import com.stridewell.app.ui.components.WorkoutCard
 import com.stridewell.app.ui.components.WorkoutDetailSheet
+import com.stridewell.app.ui.theme.CornerRadius
 import com.stridewell.app.ui.theme.SofiaSansFamily
 import com.stridewell.app.ui.theme.Spacing
+import com.stridewell.app.ui.theme.StridewellTheme
 import com.stridewell.app.util.DateUtils
 
 @Composable
@@ -43,6 +48,7 @@ fun PlanScreen(
     onOpenPlanChange: () -> Unit,
     onOpenWeeklySummary: () -> Unit = {},
     onNavigateToRunDetail: (String) -> Unit = {},
+    onChooseNextGoal: (cycleId: String?) -> Unit = {},
     hasLocationPermission: Boolean,
     heatmapViewModel: HeatmapViewModel,
     modifier: Modifier = Modifier,
@@ -123,6 +129,12 @@ fun PlanScreen(
                                         Text("Tap to see what changed", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
+                            }
+                        }
+
+                        if (uiState.isRecovering) {
+                            item(key = "next-goal") {
+                                NextGoalCallToAction(onClick = { onChooseNextGoal(uiState.recoveringFromCycleId) })
                             }
                         }
 
@@ -221,6 +233,55 @@ fun PlanScreen(
         ModalBottomSheet(onDismissRequest = viewModel::dismissSelectedDay) {
             WorkoutDetailSheet(day = day, unitSystem = uiState.unitSystem)
         }
+    }
+}
+
+/** Shown while the athlete is recovering after a completed goal. */
+@Composable
+private fun NextGoalCallToAction(onClick: () -> Unit) {
+    androidx.compose.material3.Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CornerRadius.lg),
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp
+    ) {
+        Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text("Recovery week", style = sectionTitleStyle(), color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "Easy running while you decide what comes next.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Choose your next goal",
+                style = sectionTitleStyle(),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Preview(name = "Choose your next goal")
+@Composable
+private fun NextGoalCallToActionPreview() {
+    StridewellTheme(darkTheme = false) {
+        Box(
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.background)
+                .padding(Spacing.md)
+        ) { NextGoalCallToAction(onClick = {}) }
+    }
+}
+
+@Preview(name = "Choose your next goal, dark")
+@Composable
+private fun NextGoalCallToActionDarkPreview() {
+    StridewellTheme(darkTheme = true) {
+        Box(
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.background)
+                .padding(Spacing.md)
+        ) { NextGoalCallToAction(onClick = {}) }
     }
 }
 

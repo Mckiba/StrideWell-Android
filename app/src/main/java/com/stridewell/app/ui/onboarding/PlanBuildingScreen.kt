@@ -60,15 +60,19 @@ fun PlanBuildingScreen(
     PlanBuildingContent(
         errorMessage = uiState.errorMessage,
         onRetry = viewModel::retry,
-        onSignOut = viewModel::onSignOut
+        onTopAction = viewModel::onSignOut
     )
 }
 
+/** The building pulse and copy. Onboarding offers sign out at the top; other callers pass their own action. */
 @Composable
-private fun PlanBuildingContent(
+internal fun PlanBuildingContent(
     errorMessage: String?,
     onRetry: () -> Unit,
-    onSignOut: () -> Unit = {}
+    title: String = "Building your plan",
+    message: String = "Your coach is putting together a training plan built around your goals. This usually takes a few seconds.",
+    topActionLabel: String = "Sign out",
+    onTopAction: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -83,9 +87,9 @@ private fun PlanBuildingContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
         ) {
-            TextButton(onClick = onSignOut) {
+            TextButton(onClick = onTopAction) {
                 Text(
-                    text = "Sign out",
+                    text = topActionLabel,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -101,12 +105,12 @@ private fun PlanBuildingContent(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Building your plan",
+                text = title,
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Your coach is putting together a training plan built around your goals. This usually takes a few seconds.",
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

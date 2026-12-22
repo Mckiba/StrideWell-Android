@@ -21,15 +21,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,7 +106,7 @@ fun PlanRevealScreen(
 }
 
 @Composable
-private fun PlanRevealLoading() {
+internal fun PlanRevealLoading() {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -125,7 +128,7 @@ private fun PlanRevealLoading() {
 }
 
 @Composable
-private fun PlanRevealError(
+internal fun PlanRevealError(
     message: String,
     onRetry: () -> Unit
 ) {
@@ -159,13 +162,22 @@ private fun PlanRevealError(
     }
 }
 
+/**
+ * The first week of a built plan with a confirm action. [onClose] adds a back control to the
+ * header; [onChooseAgain] adds a secondary action under the confirm button.
+ */
 @Composable
-private fun PlanRevealContent(
+internal fun PlanRevealContent(
     plan: PlanVersionResponse,
     unitSystem: UnitSystem,
     confirmError: String?,
     isConfirming: Boolean,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    title: String = "Your plan",
+    confirmLabel: String = "Start training",
+    onClose: (() -> Unit)? = null,
+    chooseAgainLabel: String = "Choose something else",
+    onChooseAgain: (() -> Unit)? = null
 ) {
     val days = plan.weeks.firstOrNull()?.days.orEmpty()
     var rationaleExpanded by rememberSaveable { mutableStateOf(false) }
@@ -207,7 +219,16 @@ private fun PlanRevealContent(
                                 strokeWidth = 2.dp
                             )
                         } else {
-                            Text("Start training")
+                            Text(confirmLabel)
+                        }
+                    }
+                    if (onChooseAgain != null) {
+                        TextButton(
+                            onClick = onChooseAgain,
+                            enabled = !isConfirming,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(chooseAgainLabel)
                         }
                     }
                 }
@@ -227,7 +248,7 @@ private fun PlanRevealContent(
                 bottom = 96.dp
             )
         ) {
-            item { PlanRevealHeader() }
+            item { PlanRevealHeader(title = title, onClose = onClose) }
 
             if (plan.coaching_notes != null || plan.phase_label != null) {
                 item {
@@ -265,7 +286,7 @@ private fun PlanRevealContent(
 }
 
 @Composable
-private fun PlanRevealHeader() {
+private fun PlanRevealHeader(title: String, onClose: (() -> Unit)?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -273,8 +294,16 @@ private fun PlanRevealHeader() {
             .padding(top = Spacing.xs, bottom = Spacing.xs),
         contentAlignment = Alignment.Center
     ) {
+        if (onClose != null) {
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+                androidx.compose.material3.Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back"
+                )
+            }
+        }
         Text(
-            text = "Your plan",
+            text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
@@ -429,7 +458,7 @@ private fun PlanRevealContentPreview() {
     }
 }
 
-private val previewPlan = PlanVersionResponse(
+internal val previewPlan = PlanVersionResponse(
     plan_version_id = "pv_preview",
     source = PlanSource.architect,
     start_date = "2026-04-06",

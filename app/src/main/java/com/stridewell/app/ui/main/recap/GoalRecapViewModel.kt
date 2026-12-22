@@ -4,15 +4,27 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stridewell.app.api.ApiResult
+import com.stridewell.app.data.NextPlanRepository
+import com.stridewell.app.data.NextPlanSource
 import com.stridewell.app.data.RecapRepository
 import com.stridewell.app.data.RecapSource
 import com.stridewell.app.data.SettingsRepository
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.NextChoice
+import com.stridewell.app.model.NextPlanRequest
+import com.stridewell.app.model.NextPlanStatus
 import com.stridewell.app.model.RaceResult
 import com.stridewell.app.model.RaceResultRequest
 import com.stridewell.app.model.RaceResultResponse
 import com.stridewell.app.model.RecapStatus
+import com.stridewell.app.model.recoveringFromCycleId
 import com.stridewell.app.navigation.Route
+import com.stridewell.app.ui.main.nextplan.ChoiceOutcome
+import com.stridewell.app.ui.main.nextplan.NextPlanViewModel
+import com.stridewell.app.ui.main.nextplan.WhatsNextState
+import com.stridewell.app.ui.main.nextplan.activeBuild
+import com.stridewell.app.ui.main.nextplan.submitChoice
+import com.stridewell.app.ui.main.nextplan.withRecap
 import com.stridewell.app.util.Polling
 import com.stridewell.app.util.UnitSystem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -33,6 +45,7 @@ import kotlinx.coroutines.launch
 class GoalRecapViewModel internal constructor(
     cycleId: String,
     private val recapSource: RecapSource,
+    private val nextPlanSource: NextPlanSource,
     unitSystem: Flow<UnitSystem>,
     private val chatEntryMessageFlow: MutableStateFlow<String?>
 ) : ViewModel() {
@@ -41,11 +54,13 @@ class GoalRecapViewModel internal constructor(
     constructor(
         savedStateHandle: SavedStateHandle,
         recapRepository: RecapRepository,
+        nextPlanRepository: NextPlanRepository,
         settingsRepository: SettingsRepository,
         @Named("chatEntryMessage") chatEntryMessageFlow: MutableStateFlow<String?>
     ) : this(
         cycleId = savedStateHandle.get<String>(Route.GoalRecap.argCycleId).orEmpty(),
         recapSource = recapRepository,
+        nextPlanSource = nextPlanRepository,
         unitSystem = settingsRepository.unitSystem,
         chatEntryMessageFlow = chatEntryMessageFlow
     )
@@ -71,7 +86,10 @@ class GoalRecapViewModel internal constructor(
         val entryMode: EntryMode? = null,
         val candidates: Candidates = Candidates.Loading,
         val submitting: Boolean = false,
-        val entryError: String? = null
+        val entryError: String? = null,
+        /** True while the athlete is on the recovery cycle that follows this goal. */
+        val showsWhatsNext: Boolean = false,
+        val whatsNext: WhatsNextState = WhatsNextState()
     ) {
         val recap: CycleRecap? get() = (content as? Content.Loaded)?.recap
     }
@@ -99,7 +117,16 @@ class GoalRecapViewModel internal constructor(
         viewModelScope.launch {
             unitSystem.collect { unit -> _uiState.update { it.copy(unitSystem = unit) } }
         }
-        if (hasCycle) load() else _uiState.update { it.copy(content = Content.NotFound) }
+        if (hasCycle) {
+            viewModelScope.launch {
+                nextPlanSource.goalSummary.collect { summary ->
+                    _uiState.update { it.copy(showsWhatsNext = summary?.recoveringFromCycleId() == this@GoalRecapViewModel.cycleId) }
+                }
+            }
+            load()
+        } else {
+            _uiState.update { it.copy(content = Content.NotFound) }
+        }
     }
 
     fun load() {
@@ -160,10 +187,12 @@ class GoalRecapViewModel internal constructor(
                     recorded = result.data
                     generation++
                     _uiState.update { state ->
+                        val updated = state.recap?.withRecorded(result.data)
                         state.copy(
-                            content = state.recap?.let { Content.Loaded(it.withRecorded(result.data)) } ?: state.content,
+                            content = updated?.let { Content.Loaded(it) } ?: state.content,
                             submitting = false,
-                            entryMode = null
+                            entryMode = null,
+                            whatsNext = updated?.let { state.whatsNext.withRecap(it) } ?: state.whatsNext
                         )
                     }
                 }
@@ -173,6 +202,63 @@ class GoalRecapViewModel internal constructor(
                 }
             }
         }
+    }
+
+    // MARK: - What's next
+
+    /**
+     * Refreshes goal-summary, which decides whether "What's next" shows, and any plan the
+     * athlete already asked for. Call each time the screen becomes visible.
+     */
+    fun refreshNextPlan() {
+        if (!hasCycle) return
+        viewModelScope.launch {
+            nextPlanSource.refreshGoalSummary()
+            if (!_uiState.value.showsWhatsNext) return@launch
+            val status = (nextPlanSource.status() as? ApiResult.Success)?.data ?: return@launch
+            val build = status.activeBuild()
+            updateWhatsNext {
+                val error = when {
+                    status.status == NextPlanStatus.failed -> NextPlanViewModel.LAST_BUILD_FAILED
+                    it.error == NextPlanViewModel.LAST_BUILD_FAILED -> null
+                    else -> it.error
+                }
+                it.copy(activeBuild = build, choosingAgain = it.choosingAgain && build == it.activeBuild, error = error)
+            }
+        }
+    }
+
+    fun selectNext(choice: NextChoice) {
+        updateWhatsNext { it.copy(selected = choice, error = null) }
+    }
+
+    /** Shows the options again over a plan that is ready but not started. */
+    fun chooseAgain() {
+        updateWhatsNext { it.copy(choosingAgain = true) }
+    }
+
+    /** Records "Recover and maintain" here; the recap stays open. */
+    fun recordMaintain() {
+        if (_uiState.value.whatsNext.submitting) return
+        updateWhatsNext { it.copy(submitting = true, error = null) }
+        viewModelScope.launch {
+            val outcome = nextPlanSource.submitChoice(NextPlanRequest.maintain())
+            updateWhatsNext { state ->
+                val done = state.copy(submitting = false)
+                when (outcome) {
+                    ChoiceOutcome.Recorded -> done.copy(maintainRecorded = true)
+                    is ChoiceOutcome.InProgress -> done.copy(activeBuild = outcome.status.activeBuild(), choosingAgain = false)
+                    is ChoiceOutcome.Rejected -> done.copy(error = outcome.message)
+                    is ChoiceOutcome.Failed -> done.copy(error = outcome.message)
+                    // Goal-summary is refreshed, which hides the section.
+                    ChoiceOutcome.NotEligible, is ChoiceOutcome.Started -> done
+                }
+            }
+        }
+    }
+
+    private fun updateWhatsNext(transform: (WhatsNextState) -> WhatsNextState) {
+        _uiState.update { it.copy(whatsNext = transform(it.whatsNext)) }
     }
 
     /** Hands a prompt to the chat tab; the screen then returns to Main. */
@@ -188,7 +274,7 @@ class GoalRecapViewModel internal constructor(
         when (result) {
             is ApiResult.Success -> {
                 val recap = mergeRecorded(result.data)
-                _uiState.update { it.copy(content = Content.Loaded(recap)) }
+                _uiState.update { it.copy(content = Content.Loaded(recap), whatsNext = it.whatsNext.withRecap(recap)) }
                 markSeenIfNeeded(recap)
             }
             is ApiResult.Error -> if (showErrors || _uiState.value.recap == null) {

@@ -227,4 +227,13 @@ object AppModule {
     @Singleton
     @Named("recapCycleId")
     fun provideRecapCycleIdFlow(): MutableStateFlow<String?> = MutableStateFlow(null)
+
+    /**
+     * Request id from a "next plan ready" notification tap; empty when the push had none.
+     * MainActivity emits it; StridewellNavHost opens the plan reveal once the user is signed in.
+     */
+    @Provides
+    @Singleton
+    @Named("nextPlanRequestId")
+    fun provideNextPlanRequestIdFlow(): MutableStateFlow<String?> = MutableStateFlow(null)
 }

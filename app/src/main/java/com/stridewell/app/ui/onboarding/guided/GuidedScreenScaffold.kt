@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stridewell.app.ui.theme.InterFamily
 import com.stridewell.app.ui.theme.Spacing
@@ -40,33 +43,7 @@ fun GuidedScreenScaffold(
 ) {
     ExpandableSheetScaffold(
         autoExpand = autoExpand,
-        background = {
-            Image(
-                painter = painterResource(imageRes),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f))
-            )
-            Text(
-                text = title,
-                color = Color.White,
-                fontFamily = InterFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 50.sp,
-                lineHeight = 54.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.lg)
-            )
-        },
+        background = { GuidedBackdrop(title = title, imageRes = imageRes) },
         sheetContent = { onInteract ->
             Column(
                 modifier = Modifier
@@ -77,5 +54,39 @@ fun GuidedScreenScaffold(
             }
             chat(onInteract)
         }
+    )
+}
+
+/**
+ * Full-bleed photo under a dark scrim, with [title] pinned to the top. Shared with the next-race form,
+ * which passes [titleTopInset] to keep the title clear of its back button.
+ */
+@Composable
+internal fun BoxScope.GuidedBackdrop(title: String, @DrawableRes imageRes: Int, titleTopInset: Dp = 0.dp) {
+    Image(
+        painter = painterResource(imageRes),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.28f))
+    )
+    Text(
+        text = title,
+        color = Color.White,
+        fontFamily = InterFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 50.sp,
+        lineHeight = 54.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = titleTopInset)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.lg)
     )
 }
