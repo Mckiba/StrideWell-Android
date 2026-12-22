@@ -9,6 +9,7 @@ import com.stridewell.app.model.GoogleSignInRequest
 import com.stridewell.app.model.LoginRequest
 import com.stridewell.app.model.LoginResponse
 import com.stridewell.app.model.MeResponse
+import com.stridewell.app.model.OnboardingStatus
 import com.stridewell.app.model.RegisterRequest
 import retrofit2.Response
 import java.io.IOException
@@ -18,7 +19,8 @@ import javax.inject.Singleton
 @Singleton
 class AuthRepository @Inject constructor(
     private val api: AuthApi,
-    private val tokenStore: TokenStore
+    private val tokenStore: SessionTokens,
+    private val onboardingRepository: OnboardingRepository
 ) {
 
     suspend fun register(email: String, password: String): ApiResult<LoginResponse> =
@@ -27,8 +29,15 @@ class AuthRepository @Inject constructor(
     suspend fun login(email: String, password: String): ApiResult<LoginResponse> =
         safeCall { api.login(LoginRequest(email, password)) }
 
-    suspend fun me(): ApiResult<MeResponse> =
-        safeCall { api.me() }
+    /** Also saves whether onboarding is done, for launches the server cannot answer. */
+    suspend fun me(): ApiResult<MeResponse> {
+        val result = safeCall { api.me() }
+        if (result is ApiResult.Success) {
+            val status = result.data.onboarding_status ?: OnboardingStatus.pending
+            onboardingRepository.saveComplete(status.isDone)
+        }
+        return result
+    }
 
     suspend fun googleSignIn(idToken: String, nonce: String): ApiResult<LoginResponse> =
         safeCall { api.googleSignIn(GoogleSignInRequest(idToken, nonce)) }

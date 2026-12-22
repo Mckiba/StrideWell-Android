@@ -7,7 +7,7 @@ import com.stridewell.app.data.ActivityRepository
 import com.stridewell.app.data.AuthRepository
 import com.stridewell.app.data.ChatRepository
 import com.stridewell.app.data.PlanRepository
-import com.stridewell.app.data.TokenStore
+import com.stridewell.app.data.SessionTokens
 import com.stridewell.app.model.OnboardingStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +20,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SignInViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val tokenStore: TokenStore,
+    private val tokenStore: SessionTokens,
     private val planRepository: PlanRepository,
     private val chatRepository: ChatRepository,
     private val activityRepository: ActivityRepository
