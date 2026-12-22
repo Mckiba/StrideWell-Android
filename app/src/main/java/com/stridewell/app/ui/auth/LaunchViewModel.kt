@@ -9,7 +9,7 @@ import com.stridewell.app.data.ChatRepository
 import com.stridewell.app.data.OnboardingRepository
 import com.stridewell.app.data.PlanRepository
 import com.stridewell.app.data.RunsRepository
-import com.stridewell.app.data.TokenStore
+import com.stridewell.app.data.SessionTokens
 import com.stridewell.app.navigation.Route
 import com.stridewell.app.model.OnboardingStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,7 +21,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class LaunchViewModel @Inject constructor(
-    private val tokenStore: TokenStore,
+    private val tokenStore: SessionTokens,
     private val authRepository: AuthRepository,
     private val onboardingRepository: OnboardingRepository,
     private val planRepository: PlanRepository,
@@ -51,46 +51,44 @@ class LaunchViewModel @Inject constructor(
     private fun checkAuth() {
         viewModelScope.launch {
             if (tokenStore.getToken() == null) {
-                planRepository.clearInMemoryState(clearSeenVersion = true)
-                chatRepository.clearInMemoryState(clearPersistedConversationId = true)
-                runsRepository.reset()
-                activityRepository.reset()
-                _state.value = LaunchState.Unauthenticated
+                routeToSignIn()
                 return@launch
             }
 
             when (val result = authRepository.me()) {
                 is ApiResult.Success -> {
                     val status = result.data.onboarding_status ?: OnboardingStatus.pending
-                    val onboardingDone = status == OnboardingStatus.complete ||
-                            status == OnboardingStatus.skipped
-                    _state.value = if (onboardingDone) {
+                    _state.value = if (status.isDone) {
                         LaunchState.Authenticated
                     } else {
                         LaunchState.NeedsOnboarding(resolveOnboardingRoute(status))
                     }
                 }
                 is ApiResult.Error -> {
-                    if (result.status == 0) {
-                        // Network error — token is still valid, route from persisted state
+                    // TokenAuthenticator clears the token when the session is rejected.
+                    // Any other failure leaves it in place, so route from persisted state.
+                    if (tokenStore.getToken() == null) {
+                        routeToSignIn()
+                    } else {
                         val onboardingDone = onboardingRepository.isOnboardingComplete()
                         _state.value = if (onboardingDone) {
                             LaunchState.Authenticated
                         } else {
                             LaunchState.NeedsOnboarding(Route.StravaConnect.path)
                         }
-                    } else {
-                        // 401 or other auth error — token rejected, force sign-in
-                        tokenStore.clearToken()
-                        planRepository.clearInMemoryState(clearSeenVersion = true)
-                        chatRepository.clearInMemoryState(clearPersistedConversationId = true)
-                        runsRepository.reset()
-                        activityRepository.reset()
-                        _state.value = LaunchState.Unauthenticated
                     }
                 }
             }
         }
+    }
+
+    private suspend fun routeToSignIn() {
+        planRepository.clearInMemoryState(clearSeenVersion = true)
+        chatRepository.clearInMemoryState(clearPersistedConversationId = true)
+        runsRepository.reset()
+        activityRepository.reset()
+        onboardingRepository.reset()
+        _state.value = LaunchState.Unauthenticated
     }
 
     /** Called after a successful sign-in to re-run the routing logic. */

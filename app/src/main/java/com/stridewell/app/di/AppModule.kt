@@ -18,6 +18,7 @@ import com.stridewell.app.api.SettingsApi
 import com.stridewell.app.api.StravaApi
 import com.stridewell.app.api.buildOkHttpClient
 import com.stridewell.app.api.buildRetrofit
+import com.stridewell.app.data.SessionTokens
 import com.stridewell.app.data.TokenStore
 import dagger.Module
 import dagger.Provides
@@ -59,6 +60,9 @@ object AppModule {
     @Singleton
     fun provideUnauthorizedFlow(): MutableSharedFlow<Unit> =
         MutableSharedFlow(extraBufferCapacity = 1)
+
+    @Provides
+    fun provideSessionTokens(tokenStore: TokenStore): SessionTokens = tokenStore
 
     @Provides
     @Singleton

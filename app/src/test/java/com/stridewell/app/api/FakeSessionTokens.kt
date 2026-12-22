@@ -30,6 +30,8 @@ class FakeSessionTokens(
         this.expiresAt = expiresAt
     }
 
+    override fun saveUserId(userId: String) = Unit
+
     override fun clearToken() {
         cleared = true
         token = null

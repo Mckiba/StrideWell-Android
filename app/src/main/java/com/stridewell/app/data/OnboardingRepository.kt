@@ -76,8 +76,7 @@ class OnboardingRepository @Inject constructor(
 
     /**
      * Returns true if onboarding was previously completed.
-     * Used by LaunchViewModel for offline cold starts — avoids a network
-     * call when the device has no connectivity.
+     * Used by LaunchViewModel when the server cannot confirm the status.
      */
     suspend fun isOnboardingComplete(): Boolean =
         dataStore.data.first()[KEY_COMPLETE] ?: false
@@ -99,6 +98,11 @@ class OnboardingRepository @Inject constructor(
 
     suspend fun clearConversationId() {
         dataStore.edit { prefs -> prefs.remove(KEY_CONVERSATION_ID) }
+    }
+
+    /** Saves the server's answer. Resume data is kept, unlike [markComplete] and [reset]. */
+    suspend fun saveComplete(complete: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_COMPLETE] = complete }
     }
 
     suspend fun markComplete() {

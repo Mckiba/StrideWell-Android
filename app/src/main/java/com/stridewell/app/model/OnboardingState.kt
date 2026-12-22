@@ -4,7 +4,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class OnboardingStatus {
-    pending, analyzing, interview, complete, skipped
+    pending, analyzing, interview, complete, skipped;
+
+    val isDone: Boolean get() = this == complete || this == skipped
 }
 
 @Serializable

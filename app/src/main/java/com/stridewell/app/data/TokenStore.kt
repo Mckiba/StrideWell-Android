@@ -45,7 +45,7 @@ class TokenStore @Inject constructor(@ApplicationContext context: Context) : Ses
     override fun getExpiresAt(): Long? =
         if (prefs.contains(KEY_EXPIRES_AT)) prefs.getLong(KEY_EXPIRES_AT, 0L) else null
 
-    fun saveUserId(userId: String) {
+    override fun saveUserId(userId: String) {
         prefs.edit().putString(KEY_USER_ID, userId).apply()
     }
 

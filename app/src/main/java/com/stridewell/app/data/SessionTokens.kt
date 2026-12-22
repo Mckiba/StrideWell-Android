@@ -12,5 +12,6 @@ interface SessionTokens {
     fun getRefreshToken(): String?
     fun getExpiresAt(): Long?
     fun saveSession(jwt: String, refreshToken: String?, expiresAt: Long?)
+    fun saveUserId(userId: String)
     fun clearToken()
 }
