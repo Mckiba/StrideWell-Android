@@ -9,7 +9,7 @@ import kotlin.math.ceil
 enum class CycleKind { goal, recovery }
 
 @Serializable
-enum class CycleStatus { active, completed }
+enum class CycleStatus { active, completed, ended_early }
 
 @Serializable
 enum class CycleGoalType { race, fitness, base_building, return_to_running }
@@ -47,10 +47,18 @@ fun GoalSummary.recapCompletion(): GoalCompletion? =
 val GoalSummary.isRecovering: Boolean
     get() = cycle_kind == CycleKind.recovery
 
-/** The completed goal the current recovery cycle follows, or null when not recovering. */
+/** True while the athlete trains for a goal, which can then be changed or ended. */
+val GoalSummary.hasActiveGoal: Boolean
+    get() = cycle_kind == CycleKind.goal
+
+/**
+ * The completed goal the current recovery cycle follows. Null when not recovering, or when
+ * recovering after a goal that was ended early.
+ */
 fun GoalSummary.recoveringFromCycleId(): String? {
     if (!isRecovering) return null
-    return (completion?.cycle_id ?: cycle_id)?.takeIf { it.isNotBlank() }
+    val completedCycleId = cycle_id.takeIf { cycle_status == CycleStatus.completed }
+    return (completion?.cycle_id ?: completedCycleId)?.takeIf { it.isNotBlank() }
 }
 
 @Serializable
@@ -100,6 +108,10 @@ fun GoalSummary.totalWeeks(): Int =
     ceil(horizon_days / 7.0).toInt()
 
 fun GoalSummary.weeksCompleted(): Int = weeks_elapsed
+
+/** The plan week the athlete is in, counted from 1. */
+fun GoalSummary.currentWeekNumber(): Int =
+    (weeks_elapsed + 1).coerceIn(1, maxOf(totalWeeks(), 1))
 
 fun GoalSummary.formattedRaceDate(): String? {
     val date = goal_race_date?.let(DateUtils::parse) ?: return null

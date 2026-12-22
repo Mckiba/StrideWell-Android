@@ -1,5 +1,7 @@
 package com.stridewell.app.util
 
+import java.util.Locale
+
 enum class UnitSystem { METRIC, IMPERIAL }
 
 object FormatUtils {
@@ -26,6 +28,26 @@ object FormatUtils {
         when (unit) {
             UnitSystem.METRIC   -> meters / 1000.0
             UnitSystem.IMPERIAL -> meters / 1609.344
+        }
+
+    /**
+     * Converts metres to a rounded number for totals: whole from 10 up, one decimal below.
+     * Imperial: 502_115 → "312",  5_472 → "3.4",  1_609 → "1"
+     */
+    fun roundedDistanceValue(meters: Double, unit: UnitSystem = UnitSystem.METRIC): String {
+        val value = distanceValue(meters, unit)
+        val oneDecimal = "%.1f".format(Locale.ROOT, value)
+        return if (oneDecimal.toDouble() >= 10) "%.0f".format(Locale.ROOT, value) else oneDecimal.removeSuffix(".0")
+    }
+
+    /** "312 mi", "3.4 km" */
+    fun roundedDistance(meters: Double, unit: UnitSystem = UnitSystem.METRIC): String =
+        "${roundedDistanceValue(meters, unit)} ${distanceUnitSymbol(unit)}"
+
+    fun distanceUnitSymbol(unit: UnitSystem): String =
+        when (unit) {
+            UnitSystem.METRIC   -> "km"
+            UnitSystem.IMPERIAL -> "mi"
         }
 
     /** Full unit name shown under a large distance value: "Kilometers" or "Miles". */

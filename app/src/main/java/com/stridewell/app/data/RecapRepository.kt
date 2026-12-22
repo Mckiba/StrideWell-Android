@@ -4,6 +4,7 @@ import com.stridewell.app.api.ApiResult
 import com.stridewell.app.api.CyclesApi
 import com.stridewell.app.api.RunsApi
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.PastPlan
 import com.stridewell.app.model.RaceResultRequest
 import com.stridewell.app.model.RaceResultResponse
 import com.stridewell.app.model.RecentRunsResponse
@@ -25,19 +26,40 @@ interface RecapSource {
     suspend fun raceRunCandidates(raceDate: String?): ApiResult<List<Run>>
 }
 
-/** Goal recap, race result and widget lifetime for a completed training cycle. */
+/** The past plans to list, and whether they come from the copy saved on this device. */
+data class PastPlans(val plans: List<PastPlan>, val fromCache: Boolean = false)
+
+/** What the past plans list reads. */
+interface PastPlansSource {
+    /** Falls back to the saved list when offline. */
+    suspend fun pastPlans(): ApiResult<PastPlans>
+}
+
+/** Past plans, goal recap, race result and widget lifetime for a completed training cycle. */
 @Singleton
 class RecapRepository @Inject constructor(
     private val cyclesApi: CyclesApi,
     private val runsApi: RunsApi,
     private val planRepository: PlanRepository
-) : RecapSource {
+) : RecapSource, PastPlansSource {
 
     companion object {
         /** Days either side of race day whose runs are offered first when linking a run. */
         const val RACE_WINDOW_DAYS = 3
         private const val CANDIDATE_LIMIT = 20
     }
+
+    override suspend fun pastPlans(): ApiResult<PastPlans> =
+        when (val result = safeCall { cyclesApi.pastPlans() }) {
+            is ApiResult.Success -> {
+                planRepository.savePastPlans(result.data.cycles)
+                ApiResult.Success(PastPlans(result.data.cycles))
+            }
+            is ApiResult.Error -> {
+                val saved = if (result.status == 0) planRepository.savedPastPlans() else null
+                saved?.let { ApiResult.Success(PastPlans(it, fromCache = true)) } ?: result
+            }
+        }
 
     override suspend fun recap(cycleId: String): ApiResult<CycleRecap> =
         safeCall { cyclesApi.recap(cycleId) }

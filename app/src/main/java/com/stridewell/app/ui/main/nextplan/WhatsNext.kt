@@ -97,7 +97,7 @@ fun whatsNextSubtitle(state: WhatsNextState): String {
 const val MAINTAIN_CONFIRMATION =
     "Got it. Keep running easy, and your coach will check in about what's next in two weeks."
 
-private fun sentence(text: String): String =
+internal fun sentence(text: String): String =
     if (text.last() in ".!?") text else "$text."
 
 // MARK: - Build status
@@ -134,10 +134,10 @@ sealed interface ChoiceOutcome {
     data class Started(val requestId: String?) : ChoiceOutcome
     /** Maintain was recorded. */
     data object Recorded : ChoiceOutcome
-    /** A build is already running or waiting for confirmation. */
-    data class InProgress(val status: NextPlanStatusResponse) : ChoiceOutcome
-    /** The athlete is not on the recovery cycle after a completed goal. */
-    data object NotEligible : ChoiceOutcome
+    /** A build is already running or waiting for confirmation; [message] is the server's explanation. */
+    data class InProgress(val status: NextPlanStatusResponse, val message: String) : ChoiceOutcome
+    /** The goal the request was for has changed meanwhile; [message] is the server's explanation. */
+    data class NotEligible(val message: String) : ChoiceOutcome
     /** The server refused the request; [message] is its explanation. */
     data class Rejected(val message: String) : ChoiceOutcome
     data class Failed(val message: String) : ChoiceOutcome
@@ -166,10 +166,10 @@ suspend fun NextPlanSource.submitChoice(request: NextPlanRequest): ChoiceOutcome
 private suspend fun NextPlanSource.afterConflict(conflict: ApiResult.Error): ChoiceOutcome =
     when (val status = status()) {
         is ApiResult.Success -> if (status.data.activeBuild() != null) {
-            ChoiceOutcome.InProgress(status.data)
+            ChoiceOutcome.InProgress(status.data, conflict.message)
         } else {
             refreshGoalSummary()
-            ChoiceOutcome.NotEligible
+            ChoiceOutcome.NotEligible(conflict.message)
         }
         is ApiResult.Error -> ChoiceOutcome.Failed(conflict.message)
     }
@@ -190,8 +190,13 @@ data class RaceGoalForm(
     val seconds: String = "",
     val name: String = "",
     /** True once the athlete has changed anything, so a late prefill leaves the form alone. */
-    val edited: Boolean = false
+    val edited: Boolean = false,
+    /** Set when the form moves the current goal's race, whose name and distance stay as they are. */
+    val currentRace: CurrentRace? = null
 )
+
+/** The race of the current goal. [distanceLabel] is null when the goal has no distance yet. */
+data class CurrentRace(val name: String, val distanceLabel: String?)
 
 sealed interface RaceGoalCheck {
     data class Valid(val request: NextPlanRequest) : RaceGoalCheck
@@ -241,6 +246,11 @@ fun RaceGoalForm.check(today: LocalDate): RaceGoalCheck {
         is GoalTime.Valid -> time.seconds
         GoalTime.Invalid -> return RaceGoalCheck.Invalid(GOAL_TIME_HINT)
     }
+    if (currentRace != null) {
+        return RaceGoalCheck.Valid(
+            NextPlanRequest.sameRace(date = raceDate.format(isoDate), distanceM = distanceM, goalTimeS = target)
+        )
+    }
     val trimmedName = name.trim()
     if (trimmedName.length > NextPlanRequest.MAX_RACE_NAME_LENGTH) {
         return RaceGoalCheck.Invalid("Keep the race name under ${NextPlanRequest.MAX_RACE_NAME_LENGTH} characters.")
@@ -264,17 +274,25 @@ fun raceGoalPrefill(recap: CycleRecap): RaceGoalForm? {
     val reason = recap.did_not_race_reason ?: goal?.did_not_race_reason
     if (reason != DidNotRaceReason.postponed) return null
     val distance = goal?.distance_m?.takeIf { it > 0 }
-    val standard = distance?.let { d -> standardRaceDistances.firstOrNull { abs(it.meters - d) < 1.0 } }
-    val goalTime = goal?.goal_time_s
+    val (standard, custom) = raceDistanceChoice(distance)
     return RaceGoalForm(
-        distanceM = standard?.meters ?: distance ?: DEFAULT_RACE_DISTANCE_M,
-        customDistanceM = distance.takeIf { standard == null },
-        hours = goalTime?.let { (it / 3600).toString() }.orEmpty(),
-        minutes = goalTime?.let { "%02d".format((it % 3600) / 60) }.orEmpty(),
-        seconds = goalTime?.let { "%02d".format(it % 60) }.orEmpty(),
+        distanceM = standard ?: distance ?: DEFAULT_RACE_DISTANCE_M,
+        customDistanceM = custom,
         name = raceName(recap.goal_label ?: goal?.label, distance).orEmpty()
-    )
+    ).withGoalTime(goal?.goal_time_s)
 }
+
+/** [distanceM] as one of the standard distances, or else as a custom one. */
+internal fun raceDistanceChoice(distanceM: Double?): Pair<Double?, Double?> {
+    val standard = distanceM?.let { d -> standardRaceDistances.firstOrNull { abs(it.meters - d) < 1.0 } }?.meters
+    return standard to distanceM.takeIf { standard == null }
+}
+
+fun RaceGoalForm.withGoalTime(seconds: Int?): RaceGoalForm = copy(
+    hours = seconds?.let { (it / 3600).toString() }.orEmpty(),
+    minutes = seconds?.let { "%02d".format((it % 3600) / 60) }.orEmpty(),
+    seconds = seconds?.let { "%02d".format(it % 60) }.orEmpty()
+)
 
 /** The goal label when it names the race; null when it is only the label the server gives an unnamed race. */
 fun raceName(label: String?, distanceM: Double?): String? {

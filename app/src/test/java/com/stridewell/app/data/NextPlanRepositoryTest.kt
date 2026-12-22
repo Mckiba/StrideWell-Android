@@ -172,4 +172,40 @@ class NextPlanRepositoryTest {
         assertEquals(1, server.requestCount)
         assertNull(planRepository.goalSummary.value)
     }
+
+    @Test
+    fun endGoal_postsTheCycleAndReloadsThePlan() = runBlocking {
+        val recoveryJson = activeGoalJson.replace("\"cycle_kind\": \"goal\"", "\"cycle_kind\": \"recovery\"")
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                requests += "${request.method} ${path.substringBefore('?')}"
+                return when {
+                    path.startsWith("/cycles/") ->
+                        json("""{"cycle_id":"cyc_2","status":"ended_early","recovery_cycle_id":"cyc_3","plan_version_id":"pv_new"}""")
+                    path.startsWith("/plan/goal-summary") -> json(recoveryJson)
+                    path.startsWith("/plan/today") -> json(todayJson)
+                    else -> json(weekJson(path.substringAfter("start=").substringBefore('&')))
+                }
+            }
+        }
+
+        val result = repository.endGoal("cyc_2")
+
+        assertEquals("cyc_3", (result as ApiResult.Success).data.recovery_cycle_id)
+        assertEquals("POST /cycles/cyc_2/end", requests.first())
+        assertEquals(5, requests.size)
+        assertEquals(CycleKind.recovery, planRepository.goalSummary.value?.cycle_kind)
+        assertEquals("pv_new", planRepository.currentWeek.value?.plan_version_id)
+        assertEquals("pv_new", planRepository.lastSeenPlanVersionId.value)
+        assertEquals("2026-12-22", planRepository.todayPlanDay.value?.date)
+    }
+
+    @Test
+    fun refusedEnd_carriesTheServerMessageAndReloadsNothing() = runBlocking {
+        server.enqueue(json("""{"error":"This goal is not active"}""", code = 409))
+        assertEquals(ApiResult.Error(409, "This goal is not active"), repository.endGoal("cyc_2"))
+        assertEquals(1, server.requestCount)
+    }
 }

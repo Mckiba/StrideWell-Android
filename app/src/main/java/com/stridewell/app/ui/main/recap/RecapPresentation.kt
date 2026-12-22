@@ -3,6 +3,7 @@ package com.stridewell.app.ui.main.recap
 import com.stridewell.app.data.RecapRepository
 import com.stridewell.app.model.CycleGoalType
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.CycleStatus
 import com.stridewell.app.model.DidNotRaceReason
 import com.stridewell.app.model.GoalCompletion
 import com.stridewell.app.model.RaceResult
@@ -32,14 +33,18 @@ val CycleRecap.awaitsRaceResult: Boolean
 val CycleRecap.isRace: Boolean
     get() = (goal_type ?: stats?.goal?.goal_type) == CycleGoalType.race
 
+/** The athlete ended this goal before its end date: numbers only, no race result or coach's review. */
+val CycleRecap.endedEarly: Boolean
+    get() = cycle_status == CycleStatus.ended_early
+
 enum class RaceCard { Entry, DidNotRace, Loading, Finished }
 
 /**
- * What the race result card shows, or null for goals without a race. A result the server
+ * What the race result card shows, or null for goals without a race or ended early. A result the server
  * already has reaches the stats only when the recap is rebuilt, so the card waits for that.
  */
 fun CycleRecap.raceCard(): RaceCard? {
-    if (!isRace) return null
+    if (!isRace || endedEarly) return null
     return when (race_result) {
         RaceResult.pending -> RaceCard.Entry
         RaceResult.did_not_race -> RaceCard.DidNotRace
@@ -90,10 +95,16 @@ fun GoalCompletion.widgetContent(): GoalWidgetContent =
 
 // MARK: - Header
 
+/** The recap's overline. */
+fun CycleRecap.kicker(): String = if (endedEarly) "Goal ended early" else completionLabel(race_result)
+
 fun CycleRecap.title(): String =
-    goal_label?.takeIf { it.isNotBlank() }
-        ?: stats?.goal?.label?.takeIf { it.isNotBlank() }
-        ?: when (goal_type) {
+    goalTitle(goal_label?.takeIf { it.isNotBlank() } ?: stats?.goal?.label, goal_type)
+
+/** The goal's label, or a name for its type without one. */
+fun goalTitle(label: String?, goalType: CycleGoalType?): String =
+    label?.takeIf { it.isNotBlank() }
+        ?: when (goalType) {
             CycleGoalType.race -> "Race"
             CycleGoalType.fitness -> "Fitness"
             CycleGoalType.base_building -> "Base building"
@@ -101,8 +112,9 @@ fun CycleRecap.title(): String =
             null -> "Training plan"
         }
 
-/** "March 7, 2026 · 10-week plan". */
+/** "March 7, 2026 · 10-week plan", or "Jun 1 - Jul 5, 2026 - 5 weeks" for a goal ended early. */
 fun CycleRecap.dateLine(locale: Locale = Locale.getDefault()): String? {
+    if (endedEarly) return endedDateLine()
     val dateString = (if (isRace) stats?.goal?.race_date else null) ?: end_date ?: stats?.period?.end_date
     val date = dateString?.let(DateUtils::parse)?.let { SimpleDateFormat("MMMM d, yyyy", locale).format(it) }
     val weeks = planWeeks()?.let { "$it-week plan" }
@@ -111,11 +123,26 @@ fun CycleRecap.dateLine(locale: Locale = Locale.getDefault()): String? {
 
 private fun CycleRecap.planWeeks(): Int? {
     stats?.period?.weeks?.let { return it }
-    val start = start_date?.let(DateUtils::parse) ?: return null
-    val end = end_date?.let(DateUtils::parse) ?: return null
-    val days = daysBetween(start, end) + 1
-    return if (days > 0) maxOf(1, (days / 7.0).roundToInt()) else null
+    val days = planDays() ?: return null
+    return maxOf(1, (days / 7.0).roundToInt())
 }
+
+private fun CycleRecap.planDays(): Int? {
+    val start = (start_date ?: stats?.period?.start_date)?.let(DateUtils::parse) ?: return null
+    val end = (end_date ?: stats?.period?.end_date)?.let(DateUtils::parse) ?: return null
+    return (daysBetween(start, end) + 1).toInt().takeIf { it > 0 }
+}
+
+private fun CycleRecap.endedDateLine(): String? {
+    val dates = DateUtils.dayRange(start_date ?: stats?.period?.start_date, end_date ?: stats?.period?.end_date)
+    val days = planDays()
+    // Rounding a few days to a whole week would overstate a goal ended soon after it started.
+    val length = if (days != null && days < 14) countOf(days, "day") else planWeeks()?.let { countOf(it, "week") }
+    return listOfNotNull(dates, length).takeIf { it.isNotEmpty() }?.joinToString(" - ")
+}
+
+/** "1 week", "5 weeks" */
+internal fun countOf(count: Int, noun: String): String = if (count == 1) "1 $noun" else "$count ${noun}s"
 
 // MARK: - Race result
 
@@ -233,6 +260,16 @@ fun recapChartWeeks(
     }
 }
 
+/** "Five weeks of running.", for a goal ended early. */
+fun endedWeeksTitle(weeks: Int): String? = when {
+    weeks <= 0 -> null
+    weeks == 1 -> "One week of running."
+    else -> "${WEEK_WORDS.getOrNull(weeks) ?: weeks} weeks of running."
+}
+
+private val WEEK_WORDS =
+    listOf("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve")
+
 /** "Built from 21 to 38 miles a week." */
 fun weeklyChartTitle(weekly: List<RecapWeek>, unit: UnitSystem): String? {
     if (weekly.isEmpty()) return null
@@ -257,13 +294,14 @@ fun fitnessRows(fitness: RecapFitness, longRuns: RecapLongRuns, unit: UnitSystem
         ?.let { add(FitnessRow("Longest run", it)) }
 }
 
-fun fitnessTitle(fitness: RecapFitness, longRuns: RecapLongRuns): String {
+fun fitnessTitle(fitness: RecapFitness, longRuns: RecapLongRuns, endedEarly: Boolean = false): String {
     val paceChanges = listOfNotNull(
         paceDelta(fitness.threshold_pace_start_s_per_km, fitness.threshold_pace_end_s_per_km),
         paceDelta(fitness.easy_pace_start_s_per_km, fitness.easy_pace_end_s_per_km)
     )
     val longRunGrew = (longRuns.longest_m ?: 0.0) > (longRuns.first_m ?: Double.MAX_VALUE)
     return when {
+        endedEarly && paceChanges.isNotEmpty() && paceChanges.all { it < 0 } -> "Faster than you started."
         paceChanges.isNotEmpty() && paceChanges.all { it < 0 } -> "Faster at every effort."
         paceChanges.any { it < 0 } -> "Faster where it counts."
         longRunGrew -> "Built your endurance."

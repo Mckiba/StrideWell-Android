@@ -1,6 +1,7 @@
 package com.stridewell.app.data
 
 import com.stridewell.app.ui.background.heatmap.HeatmapCache
+import com.stridewell.app.ui.main.recap.RecapShareImages
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.async
@@ -21,11 +22,13 @@ class SessionTeardown @Inject constructor(
     private val chatRepository: ChatRepository,
     private val runsRepository: RunsRepository,
     private val activityRepository: ActivityRepository,
-    private val heatmapCache: HeatmapCache
+    private val heatmapCache: HeatmapCache,
+    private val recapShareImages: RecapShareImages
 ) {
     suspend fun clear() = coroutineScope {
         tokenStore.clearToken()
         heatmapCache.clearAll()
+        recapShareImages.clear()
         listOf(
             async { settingsRepository.reset() },
             async { onboardingRepository.reset() },

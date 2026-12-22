@@ -10,10 +10,14 @@ import com.stridewell.app.data.RecapRepository
 import com.stridewell.app.data.RecapSource
 import com.stridewell.app.data.SettingsRepository
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.GoalSummary
 import com.stridewell.app.model.NextChoice
 import com.stridewell.app.model.NextPlanRequest
 import com.stridewell.app.model.NextPlanStatusResponse
 import com.stridewell.app.model.PlanVersionResponse
+import com.stridewell.app.model.asRequest
+import com.stridewell.app.model.hasActiveGoal
+import com.stridewell.app.model.isSameRace
 import com.stridewell.app.model.recoveringFromCycleId
 import com.stridewell.app.navigation.NextPlanEntry
 import com.stridewell.app.navigation.Route
@@ -22,7 +26,9 @@ import com.stridewell.app.util.UnitSystem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,8 +41,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * The "What's next" flow: choose, race goal, build, reveal and confirm. A new goal plan is
- * applied only when the athlete confirms it.
+ * Setting up the next goal, or changing or ending the current one: choose, race goal, build,
+ * reveal and confirm. A new plan is applied only when the athlete confirms it.
  */
 @HiltViewModel
 class NextPlanViewModel internal constructor(
@@ -71,27 +77,42 @@ class NextPlanViewModel internal constructor(
 
     sealed interface Stage {
         data object Loading : Stage
+        /** The current goal could not be loaded. */
+        data class LoadError(val message: String) : Stage
+        /** "What's next?", after a goal. */
         data class Choose(val options: WhatsNextState) : Stage
+        /** "Your goal", during one. */
+        data class ChangeGoal(val state: ChangeGoalState) : Stage
         data class Race(val form: RaceGoalForm, val submitting: Boolean = false, val error: String? = null) : Stage
         /**
          * [starting] while the choice is being sent; [error] when sending it failed, or when
          * [checkFailed], when the build's status could not be read several times in a row.
+         * [notice] is the server's reason for showing a build that was already running.
          */
         data class Building(
             val starting: Boolean = false,
             val error: String? = null,
-            val checkFailed: Boolean = false
+            val checkFailed: Boolean = false,
+            val kind: BuildKind = BuildKind.NextGoal,
+            val notice: String? = null
         ) : Stage
-        data class Failed(val message: String, val choice: NextChoice?) : Stage
+        data class Failed(
+            val message: String,
+            val choice: NextChoice?,
+            val kind: BuildKind = BuildKind.NextGoal
+        ) : Stage
         data object RevealLoading : Stage
         /** [planVersionId] is null when the plan's status could not be read. */
         data class RevealError(val message: String, val planVersionId: String?) : Stage
+        /** [switchSentence] says what the plan does to the current goal; null without one. */
         data class Reveal(
             val plan: PlanVersionResponse,
             val confirming: Boolean = false,
-            val confirmError: String? = null
+            val confirmError: String? = null,
+            val kind: BuildKind = BuildKind.NextGoal,
+            val switchSentence: String? = null
         ) : Stage
-        data class Unavailable(val message: String) : Stage
+        data class Unavailable(val message: String, val title: String? = null) : Stage
     }
 
     enum class Event { Close, ExitToHome }
@@ -114,9 +135,16 @@ class NextPlanViewModel internal constructor(
 
     private var recap: CycleRecap? = null
     private var options = WhatsNextState()
+    private var change: ChangeGoalState? = null
     private var raceForm = RaceGoalForm()
+    private var currentRaceForm: RaceGoalForm? = null
     private var lastRequest: NextPlanRequest? = null
+    private var lastStatus: NextPlanStatusResponse? = null
+    private var kind = BuildKind.NextGoal
     private var statusFailures = 0
+
+    private val activeGoal: GoalSummary?
+        get() = source.goalSummary.value?.takeIf { it.hasActiveGoal }
 
     /** True when the race form was opened from the options, so back returns to them. */
     private var raceFromOptions = false
@@ -166,7 +194,7 @@ class NextPlanViewModel internal constructor(
             is ApiResult.Error -> {
                 if (++statusFailures < MAX_STATUS_FAILURES) return false
                 viewModelScope.launch {
-                    if (stage.isPolling) setStage(Stage.Building(error = STATUS_UNREACHABLE, checkFailed = true))
+                    if (stage.isPolling) setStage(Stage.Building(error = STATUS_UNREACHABLE, checkFailed = true, kind = kind))
                 }
                 return true
             }
@@ -210,11 +238,73 @@ class NextPlanViewModel internal constructor(
                     showOptions()
                 }
                 is ChoiceOutcome.InProgress -> follow(outcome.status)
-                ChoiceOutcome.NotEligible -> unavailable(NOT_ELIGIBLE)
+                is ChoiceOutcome.NotEligible -> unavailable(NOT_ELIGIBLE)
                 is ChoiceOutcome.Rejected -> showOptions(error = outcome.message)
                 is ChoiceOutcome.Failed -> showOptions(error = outcome.message)
                 is ChoiceOutcome.Started -> showOptions()
             }
+        }
+    }
+
+    // MARK: - Current goal
+
+    fun selectChange(option: GoalChange) = updateChange { it.copy(selected = option, error = null) }
+
+    fun continueWithChange() {
+        val state = change ?: return
+        if (state.ending) return
+        when (state.selection) {
+            GoalChange.MoveRace -> openRaceFromOptions(currentRaceForm ?: currentRaceForm(state.goal))
+            GoalChange.NewRace -> openRaceFromOptions(raceForm)
+            GoalChange.Fitness -> start(NextPlanRequest.fitness())
+        }
+    }
+
+    private fun openRaceFromOptions(form: RaceGoalForm) {
+        raceFromOptions = true
+        setRace(form)
+    }
+
+    fun askToEndGoal() = updateChange { it.copy(confirmingEnd = true, error = null) }
+
+    fun keepTraining() = updateChange { if (it.ending) it else it.copy(confirmingEnd = false) }
+
+    fun endGoal() {
+        val state = change ?: return
+        val cycleId = state.goal.cycle_id
+        if (state.ending || cycleId.isNullOrBlank()) return
+        updateChange { it.copy(ending = true) }
+        viewModelScope.launch {
+            when (val result = source.endGoal(cycleId)) {
+                is ApiResult.Success -> _events.send(Event.Close)
+                is ApiResult.Error -> {
+                    updateChange { it.copy(ending = false, confirmingEnd = false) }
+                    when (result.status) {
+                        404, 409 -> {
+                            source.refreshGoalSummary()
+                            goalChanged(result.message)
+                        }
+                        0 -> updateChange { it.copy(error = result.message) }
+                        else -> updateChange { it.copy(error = GENERIC_ERROR) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateChange(transform: (ChangeGoalState) -> ChangeGoalState) {
+        val current = change?.takeIf { stage is Stage.ChangeGoal } ?: return
+        val next = transform(current)
+        change = next
+        setStage(Stage.ChangeGoal(next))
+    }
+
+    /** The server refused because the goal is not what this flow thought it was. */
+    private fun goalChanged(message: String) {
+        if (activeGoal != null) {
+            showOptions(error = message)
+        } else {
+            setStage(Stage.Unavailable(CHOOSE_ON_PLAN_TAB, title = NO_ACTIVE_GOAL))
         }
     }
 
@@ -223,43 +313,54 @@ class NextPlanViewModel internal constructor(
     fun updateRace(transform: (RaceGoalForm) -> RaceGoalForm) {
         val current = stage as? Stage.Race ?: return
         if (current.submitting) return
-        raceForm = transform(raceForm).copy(edited = true)
-        setStage(Stage.Race(raceForm))
+        setRace(transform(current.form).copy(edited = true))
+    }
+
+    /** Keeps [form] for the race it is about, so leaving and returning does not lose it. */
+    private fun setRace(form: RaceGoalForm, submitting: Boolean = false, error: String? = null) {
+        if (form.currentRace != null) currentRaceForm = form else raceForm = form
+        setStage(Stage.Race(form, submitting = submitting, error = error))
     }
 
     fun submitRace() {
         val current = stage as? Stage.Race ?: return
         if (current.submitting) return
-        when (val check = raceForm.check(today())) {
+        when (val check = current.form.check(today())) {
             is RaceGoalCheck.Invalid -> setStage(current.copy(error = check.message))
-            is RaceGoalCheck.Valid -> start(check.request, fromForm = true)
+            is RaceGoalCheck.Valid -> start(check.request, form = current.form)
         }
     }
 
     // MARK: - Build
 
-    /** Sends a race or fitness choice. From the race form, errors stay on the form. */
-    private fun start(request: NextPlanRequest, fromForm: Boolean = false) {
+    /** Sends a race or fitness choice. From the race [form], errors stay on the form. */
+    private fun start(request: NextPlanRequest, form: RaceGoalForm? = null) {
+        val duringGoal = activeGoal != null
         lastRequest = request
+        kind = buildKind(source.goalSummary.value, sameRace = request.same_race == true)
         onChoiceSent()
-        setStage(if (fromForm) Stage.Race(raceForm, submitting = true) else Stage.Building(starting = true))
+        if (form != null) setRace(form, submitting = true) else setStage(Stage.Building(starting = true, kind = kind))
         viewModelScope.launch {
             when (val outcome = source.submitChoice(request)) {
-                is ChoiceOutcome.Started -> setStage(Stage.Building())
-                is ChoiceOutcome.InProgress -> follow(outcome.status)
-                ChoiceOutcome.NotEligible -> unavailable(NOT_ELIGIBLE)
-                is ChoiceOutcome.Rejected -> startFailed(request, outcome.message, fromForm)
-                is ChoiceOutcome.Failed -> startFailed(request, outcome.message, fromForm)
-                ChoiceOutcome.Recorded -> setStage(Stage.Building())
+                is ChoiceOutcome.Started, ChoiceOutcome.Recorded -> {
+                    change = change?.copy(buildFailed = false, failedRequest = null)
+                    setStage(Stage.Building(kind = kind))
+                }
+                is ChoiceOutcome.InProgress -> follow(outcome.status, notice = outcome.message.takeIf { duringGoal })
+                is ChoiceOutcome.NotEligible ->
+                    if (duringGoal) goalChanged(outcome.message) else unavailable(NOT_ELIGIBLE)
+                is ChoiceOutcome.Rejected -> startFailed(request, outcome.message, form)
+                is ChoiceOutcome.Failed -> startFailed(request, outcome.message, form)
             }
         }
     }
 
-    private fun startFailed(request: NextPlanRequest, message: String, fromForm: Boolean) {
-        if (fromForm || request.choice == NextChoice.race) {
-            setStage(Stage.Race(raceForm, error = message))
+    private fun startFailed(request: NextPlanRequest, message: String, form: RaceGoalForm?) {
+        val raceForm = form ?: raceGoalForm(request, activeGoal)
+        if (raceForm != null) {
+            setRace(raceForm, error = message)
         } else {
-            setStage(Stage.Building(error = message))
+            setStage(Stage.Building(error = message, kind = kind))
         }
     }
 
@@ -267,7 +368,7 @@ class NextPlanViewModel internal constructor(
     fun retry() {
         when (val current = stage) {
             is Stage.Building -> when {
-                current.checkFailed -> setStage(Stage.Building())
+                current.checkFailed -> setStage(Stage.Building(kind = kind))
                 current.error != null -> start(lastRequest ?: NextPlanRequest.fitness())
             }
             is Stage.Failed -> {
@@ -284,28 +385,57 @@ class NextPlanViewModel internal constructor(
             is Stage.RevealError -> viewModelScope.launch {
                 current.planVersionId?.let { loadReveal(it) } ?: openReadyPlan()
             }
+            is Stage.LoadError -> viewModelScope.launch {
+                setStage(Stage.Loading)
+                resumeOrChoose()
+            }
+            is Stage.ChangeGoal -> current.state.failedRequest?.let { if (!current.state.ending) start(it) }
             else -> Unit
         }
     }
 
     /** Moves to the stage [status] calls for. */
-    private suspend fun follow(status: NextPlanStatusResponse) {
+    private suspend fun follow(status: NextPlanStatusResponse, notice: String? = null) {
+        lastStatus = status
+        kind = buildKind(source.goalSummary.value, sameRace = status.isSameRace)
         when (val progress = status.progress()) {
-            BuildProgress.Building -> setStage(Stage.Building())
+            BuildProgress.Building -> setStage(Stage.Building(kind = kind, notice = notice))
             is BuildProgress.Ready -> loadReveal(progress.planVersionId)
-            BuildProgress.Failed -> setStage(Stage.Failed(BUILD_FAILED, status.choice))
+            BuildProgress.Failed -> showFailed(status)
             is BuildProgress.Confirmed -> finishConfirmed(progress.planVersionId)
             BuildProgress.Gone -> unavailable(REPLACED)
         }
     }
 
+    private fun showFailed(status: NextPlanStatusResponse) {
+        lastRequest = status.asRequest() ?: lastRequest
+        setStage(Stage.Failed(BUILD_FAILED, status.choice, kind))
+    }
+
     // MARK: - Reveal and confirm
 
+    /** Loads the plan with the current goal, which decides how the reveal ends. */
     private suspend fun loadReveal(planVersionId: String) {
         setStage(Stage.RevealLoading)
-        when (val result = source.planVersion(planVersionId)) {
-            is ApiResult.Success -> setStage(Stage.Reveal(result.data))
-            is ApiResult.Error -> setStage(Stage.RevealError(result.message, planVersionId))
+        val result = coroutineScope {
+            val refresh = async { source.refreshGoalSummary() }
+            source.planVersion(planVersionId).also { refresh.await() }
+        }
+        val status = lastStatus ?: NextPlanStatusResponse()
+        val summary = source.goalSummary.value
+        when {
+            result is ApiResult.Error -> setStage(Stage.RevealError(result.message, planVersionId))
+            summary == null -> setStage(Stage.RevealError(GOAL_NOT_LOADED, planVersionId))
+            result is ApiResult.Success -> {
+                kind = buildKind(summary, sameRace = status.isSameRace)
+                setStage(
+                    Stage.Reveal(
+                        plan = result.data,
+                        kind = kind,
+                        switchSentence = activeGoal?.let { switchSentence(it, status) }
+                    )
+                )
+            }
         }
     }
 
@@ -329,6 +459,7 @@ class NextPlanViewModel internal constructor(
             return
         }
         val status = (source.status() as? ApiResult.Success)?.data
+        if (status != null) lastStatus = status
         when (val progress = status?.progress()) {
             is BuildProgress.Ready -> if (progress.planVersionId == reveal.plan.plan_version_id) {
                 setStage(reveal.copy(confirming = false, confirmError = error.message))
@@ -337,8 +468,7 @@ class NextPlanViewModel internal constructor(
                 (stage as? Stage.Reveal)?.let { setStage(it.copy(confirmError = PLAN_CHANGED)) }
             }
             is BuildProgress.Confirmed -> finishConfirmed(progress.planVersionId ?: reveal.plan.plan_version_id)
-            BuildProgress.Building -> setStage(Stage.Building())
-            BuildProgress.Failed -> setStage(Stage.Failed(BUILD_FAILED, status.choice))
+            BuildProgress.Building, BuildProgress.Failed -> follow(status)
             BuildProgress.Gone, null -> unavailable(CANNOT_START)
         }
     }
@@ -369,6 +499,7 @@ class NextPlanViewModel internal constructor(
                 else -> close()
             }
             is Stage.Reveal -> if (!current.confirming) close()
+            is Stage.ChangeGoal -> if (!current.state.ending) close()
             else -> close()
         }
     }
@@ -384,13 +515,29 @@ class NextPlanViewModel internal constructor(
     // MARK: - Entry
 
     private suspend fun resumeOrChoose() {
-        when (val result = source.status()) {
-            is ApiResult.Success -> when (result.data.progress()) {
-                BuildProgress.Building, is BuildProgress.Ready -> follow(result.data)
-                BuildProgress.Failed -> showOptions(error = LAST_BUILD_FAILED)
-                else -> showOptions()
+        val result = coroutineScope {
+            val refresh = async { source.refreshGoalSummary() }
+            source.status().also { refresh.await() }
+        }
+        val status = (result as? ApiResult.Success)?.data
+        if (source.goalSummary.value == null) {
+            setStage(Stage.LoadError((result as? ApiResult.Error)?.message ?: GOAL_NOT_LOADED))
+            return
+        }
+        when (status?.progress()) {
+            BuildProgress.Building, is BuildProgress.Ready -> follow(status)
+            BuildProgress.Failed -> {
+                val goal = activeGoal
+                when {
+                    goal == null -> showOptions(error = LAST_BUILD_FAILED)
+                    isRecentFailure(status, today()) -> {
+                        change = ChangeGoalState(goal, buildFailed = true, failedRequest = status.asRequest())
+                        showOptions()
+                    }
+                    else -> showOptions()
+                }
             }
-            is ApiResult.Error -> showOptions()
+            else -> showOptions()
         }
     }
 
@@ -404,6 +551,7 @@ class NextPlanViewModel internal constructor(
                 return
             }
         }
+        lastStatus = status
         val ready = status.progress() as? BuildProgress.Ready
         val sameRequest = requestId.isNullOrBlank() || status.request_id == requestId
         if (ready != null && sameRequest) loadReveal(ready.planVersionId) else _events.send(Event.ExitToHome)
@@ -416,16 +564,27 @@ class NextPlanViewModel internal constructor(
         if (!raceForm.edited) raceGoalPrefill(loaded)?.let { raceForm = it }
         when (val current = stage) {
             is Stage.Choose -> setStage(Stage.Choose(options))
-            is Stage.Race -> if (!current.submitting) setStage(current.copy(form = raceForm))
+            is Stage.Race -> if (!current.submitting && current.form.currentRace == null) {
+                setStage(current.copy(form = raceForm))
+            }
             else -> Unit
         }
     }
 
     // MARK: - Helpers
 
-    private fun showOptions(error: String? = options.error) {
-        options = options.copy(error = error)
-        setStage(Stage.Choose(options))
+    /** "Your goal" during a goal, "What's next?" after one. */
+    private fun showOptions(error: String? = null) {
+        val goal = activeGoal
+        if (goal == null) {
+            change = null
+            options = options.copy(error = error ?: options.error)
+            setStage(Stage.Choose(options))
+            return
+        }
+        val state = (change ?: ChangeGoalState(goal)).copy(goal = goal, error = error)
+        change = state
+        setStage(Stage.ChangeGoal(state))
     }
 
     private suspend fun unavailable(message: String) {
@@ -448,9 +607,12 @@ class NextPlanViewModel internal constructor(
         const val BUILD_FAILED = "Your coach couldn't build this plan. Please try again."
         const val LAST_BUILD_FAILED = "Your last plan couldn't be built. Choose again to try once more."
         const val NOT_ELIGIBLE = "You're no longer between goals, so there's nothing to set up here."
+        const val NO_ACTIVE_GOAL = "No active goal"
+        const val CHOOSE_ON_PLAN_TAB = "Choose your next goal on the Plan tab."
         const val REPLACED = "This plan was replaced by a newer choice."
         const val CANNOT_START = "This plan can't be started anymore."
         const val PLAN_CHANGED = "Your plan was updated. Take a look, then start it."
+        const val GOAL_NOT_LOADED = "We couldn't load your goal. Check your connection and try again."
         const val STATUS_UNREACHABLE = "We couldn't check on your plan. Check your connection and try again."
     }
 }

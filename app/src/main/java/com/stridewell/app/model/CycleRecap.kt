@@ -13,6 +13,7 @@ enum class DidNotRaceReason { postponed, skipped, dnf }
 data class CycleRecap(
     val cycle_id: String,
     val status: RecapStatus? = null,
+    val cycle_status: CycleStatus? = null,
     val goal_label: String? = null,
     val goal_type: CycleGoalType? = null,
     val start_date: String? = null,              // "YYYY-MM-DD"

@@ -289,6 +289,9 @@ private fun triggerLabel(trigger: DecisionTrigger): String = when (trigger) {
     DecisionTrigger.modified_workout -> "Workout changed"
     DecisionTrigger.cycle_completed -> "Goal completed"
     DecisionTrigger.maintenance_extended -> "Maintenance week added"
+    DecisionTrigger.next_goal -> "New goal started"
+    DecisionTrigger.goal_updated -> "Goal updated"
+    DecisionTrigger.goal_ended -> "Goal ended"
     DecisionTrigger.unknown -> "Plan updated"
 }
 

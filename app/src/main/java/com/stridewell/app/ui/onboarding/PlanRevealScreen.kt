@@ -165,7 +165,8 @@ internal fun PlanRevealError(
 
 /**
  * The first week of a built plan with a confirm action. [onClose] adds a back control to the
- * header; [onChooseAgain] adds a secondary action under the confirm button.
+ * header; [onChooseAgain] adds a secondary action under the confirm button. A [closing] card at
+ * the end of the list replaces the confirm bar.
  */
 @Composable
 internal fun PlanRevealContent(
@@ -178,7 +179,8 @@ internal fun PlanRevealContent(
     confirmLabel: String = "Start training",
     onClose: (() -> Unit)? = null,
     chooseAgainLabel: String = "Choose something else",
-    onChooseAgain: (() -> Unit)? = null
+    onChooseAgain: (() -> Unit)? = null,
+    closing: (@Composable () -> Unit)? = null
 ) {
     val days = plan.weeks.firstOrNull()?.days.orEmpty()
     var rationaleExpanded by rememberSaveable { mutableStateOf(false) }
@@ -187,6 +189,7 @@ internal fun PlanRevealContent(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
+            if (closing != null) return@Scaffold
             Surface(
                 tonalElevation = 8.dp,
                 shadowElevation = 12.dp,
@@ -246,7 +249,7 @@ internal fun PlanRevealContent(
                 start = Spacing.md,
                 top = Spacing.md,
                 end = Spacing.md,
-                bottom = 96.dp
+                bottom = if (closing == null) 96.dp else Spacing.xl
             )
         ) {
             item { PlanRevealHeader(title = title, onClose = onClose) }
@@ -282,6 +285,10 @@ internal fun PlanRevealContent(
                 item {
                     WarningSection(plan.warning_flags.orEmpty())
                 }
+            }
+
+            if (closing != null) {
+                item(key = "closing") { closing() }
             }
         }
     }

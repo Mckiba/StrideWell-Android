@@ -138,4 +138,15 @@ class CycleRecapTest {
         assertEquals(RecapStatus.pending, response.recap_status)
         assertTrue(response.finish_time_s == null)
     }
+
+    @Test
+    fun endedGoal_decodesItsStatus_andUnknownStatusesAreIgnored() {
+        fun status(value: String): CycleStatus? =
+            appJson.decodeFromString<CycleRecap>("""{"cycle_id":"cyc_1","status":"ready","cycle_status":$value}""").cycle_status
+
+        assertEquals(CycleStatus.ended_early, status("\"ended_early\""))
+        assertEquals(CycleStatus.completed, status("\"completed\""))
+        assertNull(status("\"some_future_status\""))
+        assertNull(status("null"))
+    }
 }

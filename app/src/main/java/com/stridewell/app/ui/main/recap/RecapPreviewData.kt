@@ -2,6 +2,7 @@ package com.stridewell.app.ui.main.recap
 
 import com.stridewell.app.model.CycleGoalType
 import com.stridewell.app.model.CycleRecap
+import com.stridewell.app.model.CycleStatus
 import com.stridewell.app.model.DidNotRaceReason
 import com.stridewell.app.model.NextStepSuggestion
 import com.stridewell.app.model.RaceResult
@@ -39,6 +40,11 @@ internal object RecapPreviewData {
             plan_distance_m = miles * 1609.344
         )
     }
+
+    private val endedWeekly = listOf("2026-06-01", "2026-06-08", "2026-06-15", "2026-06-22", "2026-06-29")
+        .zip(listOf(10.0, 12.0, 14.0, 13.0, 12.0)) { start, miles ->
+            RecapWeek(week_start = start, distance_m = miles * 1609.344, plan_distance_m = miles * 1609.344)
+        }
 
     private val stats = RecapStats(
         goal = RecapGoalStats(
@@ -164,6 +170,49 @@ internal object RecapPreviewData {
                 extra_distance_m = 0.0,
                 weekly = weekly.take(8),
                 biggest_week = RecapBiggestWeek(weekly[7].week_start, weekly[7].distance_m)
+            )
+        )
+    )
+
+    /** Ended by the athlete after five weeks: numbers only. */
+    val endedEarly = ready.copy(
+        cycle_status = CycleStatus.ended_early,
+        goal_label = "Seattle 10K",
+        start_date = "2026-06-01",
+        end_date = "2026-07-05",
+        race_result = null,
+        headline = null,
+        message = null,
+        narrative = null,
+        stats = stats.copy(
+            goal = RecapGoalStats(
+                label = "Seattle 10K",
+                goal_type = CycleGoalType.race,
+                race_date = "2026-08-09",
+                distance_m = 10_000.0
+            ),
+            period = RecapPeriod(start_date = "2026-06-01", end_date = "2026-07-05", weeks = 5),
+            volume = RecapVolume(
+                total_distance_m = 98_170.0,
+                plan_distance_m = 98_170.0,
+                total_time_s = 34_080,
+                runs = 14,
+                weekly = endedWeekly,
+                biggest_week = RecapBiggestWeek(endedWeekly[2].week_start, endedWeekly[2].distance_m)
+            ),
+            consistency = RecapConsistency(
+                planned_sessions = 20,
+                completed_sessions = 14,
+                completion_rate = 0.7,
+                longest_streak = 6,
+                weeks_on_target = 3
+            ),
+            long_runs = RecapLongRuns(first_m = 6_437.0, longest_m = 9_978.0),
+            fitness = RecapFitness(
+                threshold_pace_start_s_per_km = 301.4,
+                threshold_pace_end_s_per_km = 297.1,
+                easy_pace_start_s_per_km = 360.5,
+                easy_pace_end_s_per_km = 353.0
             )
         )
     )

@@ -33,7 +33,8 @@ class DecisionTriggerTest {
             "new_activity", "missed_workout", "reflection_submitted", "user_requested_recalc",
             "fatigue_flag", "injury_flag", "fitness_profile_updated", "onboarding",
             "block_review_drift", "block_review_replan", "modified_workout",
-            "cycle_completed", "maintenance_extended"
+            "cycle_completed", "maintenance_extended",
+            "next_goal", "goal_updated", "goal_ended"
         )
         serverTriggers.forEach { trigger ->
             assertEquals(trigger, decode("\"$trigger\"").trigger.name)

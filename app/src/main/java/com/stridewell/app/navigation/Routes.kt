@@ -2,9 +2,9 @@ package com.stridewell.app.navigation
 
 import com.stridewell.app.model.OnboardingStatus
 
-/** Where the "What's next" flow opens. */
+/** Where the next plan flow opens. */
 enum class NextPlanEntry {
-    /** Resumes a plan that is building or ready, else shows the options. */
+    /** Resumes a plan that is building or ready, else shows "Your goal" or, between goals, "What's next?". */
     choose,
     /** The race goal form. */
     race,
@@ -67,15 +67,22 @@ sealed class Route(val path: String) {
     object WeeklySummary  : Route("weekly_summary")
 
     /** Goal recap for a completed training cycle. */
-    object GoalRecap : Route("goal_recap/{cycleId}") {
+    object GoalRecap : Route("goal_recap/{cycleId}?pastPlans={pastPlans}") {
         const val argCycleId = "cycleId"
+        /** True when opened from the past plans list, where a recap is read-only. */
+        const val argPastPlans = "pastPlans"
         /** Null for a blank id, which no recap exists for. */
-        fun destination(cycleId: String): String? =
-            cycleId.trim().takeIf { it.isNotEmpty() }?.let { "goal_recap/${android.net.Uri.encode(it)}" }
+        fun destination(cycleId: String, fromPastPlans: Boolean = false): String? =
+            cycleId.trim().takeIf { it.isNotEmpty() }?.let {
+                "goal_recap/${android.net.Uri.encode(it)}" + if (fromPastPlans) "?$argPastPlans=true" else ""
+            }
     }
 
+    /** Finished and ended goals. */
+    object PastPlans : Route("past_plans")
+
     /**
-     * The "What's next" flow after a completed goal: options, race goal, build, reveal, confirm.
+     * The next goal, or a change to the current one: options, race goal, build, reveal, confirm.
      * [argCycleId] is the completed goal, for the coach's pick and a postponed race's details.
      * [argRequestId] comes with the "next plan ready" push.
      */

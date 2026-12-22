@@ -104,6 +104,10 @@ class PlanViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            // Any other week on screen belongs to the old plan.
+            planRepository.planReplaced.collect { loadWeek(DateUtils.mondayOfWeek(containing = Date())) }
+        }
         if (planRepository.goalSummary.value == null) {
             viewModelScope.launch { planRepository.refreshGoalSummary() }
         }

@@ -309,4 +309,40 @@ class RecapPresentationTest {
         val volume = RecapVolume(biggest_week = RecapBiggestWeek("2026-01-05", 16_093.44))
         assertEquals("10.0 mi", biggestWeekValue(volume, UnitSystem.IMPERIAL))
     }
+
+    // MARK: - Ended early
+
+    @Test
+    fun endedEarly_hasItsOwnHeaderAndNoRaceResult() {
+        val ended = RecapPreviewData.endedEarly
+        assertEquals("Goal ended early", ended.kicker())
+        assertEquals("Jun 1 - Jul 5, 2026 - 5 weeks", ended.dateLine(java.util.Locale.US))
+        assertNull(ended.raceCard())
+        // Its race was never run, whatever the server says about the result.
+        assertNull(ended.copy(race_result = RaceResult.pending).raceCard())
+        assertEquals("Goal Completed", RecapPreviewData.ready.kicker())
+    }
+
+    @Test
+    fun endedEarly_countsDaysForAShortGoal() {
+        fun line(end: String) =
+            RecapPreviewData.endedEarly.copy(end_date = end, stats = null).dateLine(java.util.Locale.US)
+        assertEquals("Jun 1 - Jun 9, 2026 - 9 days", line("2026-06-09"))
+        assertEquals("Jun 1 - Jun 1, 2026 - 1 day", line("2026-06-01"))
+        assertEquals("Jun 1 - Jun 14, 2026 - 2 weeks", line("2026-06-14"))
+    }
+
+    @Test
+    fun endedEarly_chartAndFitnessTitles() {
+        assertEquals("Five weeks of running.", endedWeeksTitle(5))
+        assertEquals("One week of running.", endedWeeksTitle(1))
+        assertEquals("14 weeks of running.", endedWeeksTitle(14))
+        assertNull(endedWeeksTitle(0))
+
+        val stats = requireNotNull(RecapPreviewData.endedEarly.stats)
+        assertEquals("Faster than you started.", fitnessTitle(stats.fitness, stats.long_runs, endedEarly = true))
+        assertEquals("Built your endurance.", fitnessTitle(RecapFitness(), stats.long_runs, endedEarly = true))
+        val mixed = stats.fitness.copy(threshold_pace_end_s_per_km = 310.0)
+        assertEquals("Faster where it counts.", fitnessTitle(mixed, stats.long_runs, endedEarly = true))
+    }
 }

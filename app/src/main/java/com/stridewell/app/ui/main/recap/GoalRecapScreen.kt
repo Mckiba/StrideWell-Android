@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +59,8 @@ import com.stridewell.app.model.CycleRecap
 import com.stridewell.app.model.NextChoice
 import com.stridewell.app.model.RaceResult
 import com.stridewell.app.model.RecapStats
+import com.stridewell.app.model.RecapStatus
+import com.stridewell.app.ui.components.SecondaryButton
 import com.stridewell.app.ui.components.VolumeBar
 import com.stridewell.app.ui.components.VolumeBarChart
 import com.stridewell.app.ui.components.skeleton.SkeletonBlock
@@ -77,8 +80,8 @@ import com.stridewell.app.util.UnitSystem
 
 /**
  * Goal recap for a completed training cycle: race result (or result entry while pending),
- * plan in numbers, weekly volume, fitness gains, the coach's review, a way into chat and,
- * while the athlete is between goals, "What's next?".
+ * plan in numbers, weekly volume, fitness gains, the coach's review, a way into chat, sharing
+ * and, while the athlete is between goals, "What's next?". A goal ended early has numbers only.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,6 +102,11 @@ fun GoalRecapScreen(
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.refreshNextPlan() }
     }
+    val context = LocalContext.current
+    LaunchedEffect(viewModel) {
+        viewModel.shareImages.collect { uri -> if (!context.shareImage(uri)) viewModel.shareNotOpened() }
+    }
+    val backLabel = if (viewModel.fromPastPlans) "Past plans" else "Home"
 
     Box(
         modifier = modifier
@@ -108,11 +116,11 @@ fun GoalRecapScreen(
         background()
 
         when (val content = uiState.content) {
-            Content.Loading -> RecapMessage(onBack = onBack) { CircularProgressIndicator() }
-            Content.NotFound -> RecapMessage(onBack = onBack) {
+            Content.Loading -> RecapMessage(backLabel, onBack = onBack) { CircularProgressIndicator() }
+            Content.NotFound -> RecapMessage(backLabel, onBack = onBack) {
                 RecapBodyText("This recap isn't available.", textAlign = TextAlign.Center)
             }
-            is Content.Error -> RecapMessage(onBack = onBack) {
+            is Content.Error -> RecapMessage(backLabel, onBack = onBack) {
                 RecapBodyText(content.message, textAlign = TextAlign.Center)
                 TextButton(onClick = viewModel::load) { Text("Retry") }
             }
@@ -136,7 +144,11 @@ fun GoalRecapScreen(
                     }
                 },
                 onOpenNextBuild = { onOpenNextPlan(NextPlanEntry.choose, viewModel.cycleId) },
-                onChooseAgain = viewModel::chooseAgain
+                onChooseAgain = viewModel::chooseAgain,
+                backLabel = backLabel,
+                showsAskCoach = !viewModel.fromPastPlans,
+                share = uiState.share,
+                onShare = viewModel::share
             )
         }
     }
@@ -161,7 +173,10 @@ fun GoalRecapScreen(
     }
 }
 
-/** The loaded recap. Stateless, so previews can render every state. [whatsNext] null hides that section. */
+/**
+ * The loaded recap. Stateless, so previews can render every state. [whatsNext] null hides that
+ * section. A goal ended early hides everything but its numbers.
+ */
 @Composable
 fun GoalRecapContent(
     recap: CycleRecap,
@@ -174,7 +189,11 @@ fun GoalRecapContent(
     onSelectNext: (NextChoice) -> Unit = {},
     onContinueNext: () -> Unit = {},
     onOpenNextBuild: () -> Unit = {},
-    onChooseAgain: () -> Unit = {}
+    onChooseAgain: () -> Unit = {},
+    backLabel: String = "Home",
+    showsAskCoach: Boolean = true,
+    share: GoalRecapViewModel.ShareState = GoalRecapViewModel.ShareState(),
+    onShare: () -> Unit = {}
 ) {
     val insets = WindowInsets.systemBars.asPaddingValues()
     val stats = recap.stats
@@ -189,7 +208,7 @@ fun GoalRecapContent(
             bottom = insets.calculateBottomPadding() + Spacing.xl
         )
     ) {
-        item(key = "header") { RecapHeader(recap = recap, onBack = onBack) }
+        item(key = "header") { RecapHeader(recap = recap, backLabel = backLabel, onBack = onBack) }
 
         recap.raceCard()?.let { card ->
             item(key = "race") {
@@ -198,24 +217,26 @@ fun GoalRecapContent(
         }
 
         if (stats != null) {
-            item(key = "numbers") { PlanNumbersCard(stats = stats, unitSystem = unitSystem) }
+            item(key = "numbers") { PlanNumbersCard(stats = stats, unitSystem = unitSystem, showsAdjustments = !recap.endedEarly) }
             if (stats.volume.weekly.isNotEmpty()) {
                 item(key = "weekly") { WeeklyVolumeCard(recap = recap, stats = stats, unitSystem = unitSystem) }
             }
             val rows = fitnessRows(stats.fitness, stats.long_runs, unitSystem)
             if (rows.isNotEmpty()) {
                 item(key = "fitness") {
-                    FitnessCard(title = fitnessTitle(stats.fitness, stats.long_runs), rows = rows)
+                    FitnessCard(title = fitnessTitle(stats.fitness, stats.long_runs, recap.endedEarly), rows = rows)
                 }
             }
         } else {
-            item(key = "stats-loading") { StatsLoadingCard() }
+            item(key = "stats-loading") { StatsLoadingCard(failed = recap.status == RecapStatus.failed) }
         }
 
-        item(key = "coach") { CoachReviewCard(recap = recap) }
-        item(key = "ask") { AskCoachRow(recap = recap, onClick = onAskCoach) }
+        if (!recap.endedEarly) {
+            item(key = "coach") { CoachReviewCard(recap = recap) }
+            if (showsAskCoach) item(key = "ask") { AskCoachRow(recap = recap, onClick = onAskCoach) }
+        }
 
-        if (whatsNext != null) {
+        if (whatsNext != null && !recap.endedEarly) {
             item(key = "whats-next") {
                 WhatsNextSection(
                     state = whatsNext,
@@ -227,17 +248,21 @@ fun GoalRecapContent(
                 )
             }
         }
+
+        if (recap.canShare) {
+            item(key = "share") { ShareRecapButton(share = share, onClick = onShare) }
+        }
     }
 }
 
 // MARK: - Header
 
 @Composable
-private fun RecapHeader(recap: CycleRecap, onBack: () -> Unit) {
+private fun RecapHeader(recap: CycleRecap, backLabel: String, onBack: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        BackToHome(onBack)
+        BackRow(backLabel, onBack)
         Spacer(modifier = Modifier.height(Spacing.sm))
-        RecapSectionLabel(completionLabel(recap.race_result))
+        RecapSectionLabel(recap.kicker())
         Text(
             text = recap.title(),
             style = recapStyle(FontWeight.Bold, 32.sp, 38.sp),
@@ -254,7 +279,7 @@ private fun RecapHeader(recap: CycleRecap, onBack: () -> Unit) {
 }
 
 @Composable
-private fun BackToHome(onBack: () -> Unit) {
+private fun BackRow(label: String, onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(CornerRadius.sm))
@@ -269,7 +294,7 @@ private fun BackToHome(onBack: () -> Unit) {
             tint = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = "Home",
+            text = label,
             style = recapStyle(FontWeight.Normal, 18.sp, 22.sp),
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -277,14 +302,14 @@ private fun BackToHome(onBack: () -> Unit) {
 }
 
 @Composable
-private fun RecapMessage(onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun RecapMessage(backLabel: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val insets = WindowInsets.systemBars.asPaddingValues()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(top = insets.calculateTopPadding() + Spacing.sm, start = Spacing.md, end = Spacing.md)
     ) {
-        BackToHome(onBack)
+        BackRow(backLabel, onBack)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -322,16 +347,21 @@ private fun RaceResultCard(
 @Composable
 private fun FinishedRace(recap: CycleRecap, unitSystem: UnitSystem) {
     val goal = recap.stats?.goal
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Column {
         Text(
             text = goal?.finish_time_s?.let(FormatUtils::formatRaceTime) ?: "--",
-            modifier = Modifier.weight(1f),
             style = recapStyle(FontWeight.Bold, 44.sp, 50.sp),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1
         )
         val margin = goal?.margin_s
-        if (margin != null && goal.goal_time_s != null) RecapPill(marginLabel(margin))
+        if (margin != null && goal.goal_time_s != null) {
+            Text(
+                text = marginLabel(margin),
+                style = recapStyle(FontWeight.SemiBold, 17.sp, 22.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     val tiles = buildList {
@@ -392,7 +422,7 @@ private fun RecapActionRow(title: String, subtitle: String, onClick: () -> Unit)
 // MARK: - Plan in numbers
 
 @Composable
-private fun PlanNumbersCard(stats: RecapStats, unitSystem: UnitSystem) {
+private fun PlanNumbersCard(stats: RecapStats, unitSystem: UnitSystem, showsAdjustments: Boolean) {
     val volume = stats.volume
     val consistency = stats.consistency
     RecapCard {
@@ -416,7 +446,7 @@ private fun PlanNumbersCard(stats: RecapStats, unitSystem: UnitSystem) {
         }
         biggestWeekValue(volume, unitSystem)?.let { RecapDetailRow("Biggest week", it) }
         RecapDetailRow("Longest streak", streakValue(consistency.longest_streak))
-        RecapDetailRow("Plan adjustments", "${stats.adjustments.count}")
+        if (showsAdjustments) RecapDetailRow("Plan adjustments", "${stats.adjustments.count}")
     }
 }
 
@@ -426,7 +456,7 @@ private fun PlanNumbersCard(stats: RecapStats, unitSystem: UnitSystem) {
 private fun WeeklyVolumeCard(recap: CycleRecap, stats: RecapStats, unitSystem: UnitSystem) {
     val accent = MaterialTheme.colorScheme.primary
     val taperColor = accent.copy(alpha = 0.4f)
-    val raceDate = if (recap.isRace) stats.goal.race_date ?: recap.end_date else null
+    val raceDate = if (recap.isRace && !recap.endedEarly) stats.goal.race_date ?: recap.end_date else null
     val weeks = remember(stats.volume.weekly, raceDate, recap.race_result) {
         recapChartWeeks(
             weekly = stats.volume.weekly,
@@ -446,7 +476,12 @@ private fun WeeklyVolumeCard(recap: CycleRecap, stats: RecapStats, unitSystem: U
 
     RecapCard {
         RecapSectionLabel("Weekly mileage")
-        weeklyChartTitle(stats.volume.weekly, unitSystem)?.let { RecapSectionTitle(it) }
+        val title = if (recap.endedEarly) {
+            endedWeeksTitle(stats.volume.weekly.size)
+        } else {
+            weeklyChartTitle(stats.volume.weekly, unitSystem)
+        }
+        title?.let { RecapSectionTitle(it) }
         VolumeBarChart(
             bars = bars,
             modifier = Modifier.padding(top = Spacing.md),
@@ -497,13 +532,18 @@ private fun FitnessCard(title: String, rows: List<FitnessRow>) {
     }
 }
 
+/** In place of the numbers until they are in, or when they could not be added up. */
 @Composable
-private fun StatsLoadingCard() {
+private fun StatsLoadingCard(failed: Boolean) {
     RecapCard {
         RecapSectionLabel("Your plan in numbers")
-        SkeletonBlock(height = 28.dp, width = 160.dp)
-        SkeletonBlock(height = 14.dp)
-        SkeletonBlock(height = 14.dp, width = 220.dp)
+        if (failed) {
+            RecapBodyText("We couldn't add up the numbers for this plan.")
+        } else {
+            SkeletonBlock(height = 28.dp, width = 160.dp)
+            SkeletonBlock(height = 14.dp)
+            SkeletonBlock(height = 14.dp, width = 220.dp)
+        }
     }
 }
 
@@ -610,10 +650,38 @@ private fun AskCoachRow(recap: CycleRecap, onClick: () -> Unit) {
     }
 }
 
+// MARK: - Share
+
+@Composable
+private fun ShareRecapButton(share: GoalRecapViewModel.ShareState, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.padding(top = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        SecondaryButton(
+            text = "Share recap",
+            onClick = onClick,
+            // The backdrop can be light or dark in either theme.
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(CornerRadius.bubble)),
+            isLoading = share.preparing,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+        share.error?.let {
+            Text(
+                text = it,
+                modifier = Modifier.fillMaxWidth(),
+                style = recapStyle(FontWeight.Normal, 14.sp, 18.sp),
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
 // MARK: - Building blocks
 
 @Composable
-private fun RecapCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun RecapCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(CornerRadius.lg)
     Column(
         modifier = Modifier
@@ -634,7 +702,7 @@ private fun RecapCard(modifier: Modifier = Modifier, content: @Composable Column
 }
 
 @Composable
-private fun RecapSectionLabel(text: String) {
+internal fun RecapSectionLabel(text: String) {
     Text(
         text = text.uppercase(),
         style = recapStyle(FontWeight.SemiBold, 13.sp, 16.sp),
@@ -643,7 +711,7 @@ private fun RecapSectionLabel(text: String) {
 }
 
 @Composable
-private fun RecapSectionTitle(text: String) {
+internal fun RecapSectionTitle(text: String) {
     Text(
         text = text,
         style = recapStyle(FontWeight.Bold, 22.sp, 28.sp),
@@ -652,7 +720,7 @@ private fun RecapSectionTitle(text: String) {
 }
 
 @Composable
-private fun RecapBodyText(text: String, textAlign: TextAlign? = null) {
+internal fun RecapBodyText(text: String, textAlign: TextAlign? = null) {
     Text(
         text = text,
         style = recapStyle(FontWeight.Normal, 17.sp, 23.sp),
@@ -662,7 +730,7 @@ private fun RecapBodyText(text: String, textAlign: TextAlign? = null) {
 }
 
 @Composable
-private fun RecapDivider() {
+internal fun RecapDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(vertical = Spacing.xs),
         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
@@ -670,7 +738,7 @@ private fun RecapDivider() {
 }
 
 @Composable
-private fun RecapStatTile(value: String, label: String, modifier: Modifier = Modifier) {
+internal fun RecapStatTile(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
@@ -710,20 +778,6 @@ private fun RecapDetailRow(label: String, value: String) {
     }
 }
 
-@Composable
-private fun RecapPill(text: String) {
-    val accent = MaterialTheme.colorScheme.primary
-    Text(
-        text = text,
-        modifier = Modifier
-            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
-            .padding(horizontal = Spacing.sm + Spacing.xs, vertical = 6.dp),
-        style = recapStyle(FontWeight.SemiBold, 14.sp, 18.sp),
-        color = accent,
-        maxLines = 1
-    )
-}
-
 private fun recapStyle(weight: FontWeight, size: TextUnit, lineHeight: TextUnit) = TextStyle(
     fontFamily = SofiaSansFamily,
     fontWeight = weight,
@@ -738,7 +792,9 @@ private fun RecapPreviewFrame(
     recap: CycleRecap,
     unitSystem: UnitSystem,
     darkTheme: Boolean = false,
-    whatsNext: WhatsNextState? = null
+    whatsNext: WhatsNextState? = null,
+    fromPastPlans: Boolean = false,
+    share: GoalRecapViewModel.ShareState = GoalRecapViewModel.ShareState()
 ) {
     StridewellTheme(darkTheme = darkTheme) {
         Box(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
@@ -748,7 +804,10 @@ private fun RecapPreviewFrame(
                 onBack = {},
                 onOpenEntry = {},
                 onAskCoach = {},
-                whatsNext = whatsNext
+                whatsNext = whatsNext,
+                backLabel = if (fromPastPlans) "Past plans" else "Home",
+                showsAskCoach = !fromPastPlans,
+                share = share
             )
         }
     }
@@ -828,4 +887,47 @@ private fun GoalRecapBuildingPreview() {
 @Composable
 private fun GoalRecapDarkPreview() {
     RecapPreviewFrame(RecapPreviewData.ready, UnitSystem.IMPERIAL, darkTheme = true)
+}
+
+@Preview(name = "Ended early", heightDp = 1400)
+@Composable
+private fun GoalRecapEndedEarlyPreview() {
+    RecapPreviewFrame(RecapPreviewData.endedEarly, UnitSystem.IMPERIAL, fromPastPlans = true)
+}
+
+@Preview(name = "Ended early, dark, metric", heightDp = 1400)
+@Composable
+private fun GoalRecapEndedEarlyDarkPreview() {
+    RecapPreviewFrame(RecapPreviewData.endedEarly, UnitSystem.METRIC, darkTheme = true, fromPastPlans = true)
+}
+
+@Preview(name = "Ended early, numbers still building", heightDp = 500)
+@Composable
+private fun GoalRecapEndedBuildingPreview() {
+    RecapPreviewFrame(
+        RecapPreviewData.endedEarly.copy(status = RecapStatus.pending, stats = null),
+        UnitSystem.IMPERIAL,
+        fromPastPlans = true
+    )
+}
+
+@Preview(name = "Ended early, numbers failed", heightDp = 500)
+@Composable
+private fun GoalRecapEndedFailedPreview() {
+    RecapPreviewFrame(
+        RecapPreviewData.endedEarly.copy(status = RecapStatus.failed, stats = null),
+        UnitSystem.IMPERIAL,
+        fromPastPlans = true
+    )
+}
+
+@Preview(name = "From past plans, share failed", heightDp = 2200)
+@Composable
+private fun GoalRecapFromPastPlansPreview() {
+    RecapPreviewFrame(
+        RecapPreviewData.ready,
+        UnitSystem.IMPERIAL,
+        fromPastPlans = true,
+        share = GoalRecapViewModel.ShareState(error = GoalRecapViewModel.SHARE_FAILED)
+    )
 }

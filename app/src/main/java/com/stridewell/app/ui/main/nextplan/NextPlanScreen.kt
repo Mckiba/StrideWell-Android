@@ -61,6 +61,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.stridewell.R
 import com.stridewell.app.model.NextChoice
 import com.stridewell.app.model.NextPlanRequest
+import com.stridewell.app.ui.components.CenteredProgress
 import com.stridewell.app.ui.components.PrimaryButton
 import com.stridewell.app.ui.main.nextplan.NextPlanViewModel.Event
 import com.stridewell.app.ui.main.nextplan.NextPlanViewModel.Stage
@@ -84,7 +85,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** The "What's next" flow after a completed goal. */
+/** The flow for the next goal after one ended, and for changing or ending the current one. */
 @Composable
 fun NextPlanScreen(
     onClose: () -> Unit,
@@ -113,6 +114,11 @@ fun NextPlanScreen(
         onBack = viewModel::back,
         onSelect = viewModel::select,
         onContinue = viewModel::continueWithSelection,
+        onSelectChange = viewModel::selectChange,
+        onContinueChange = viewModel::continueWithChange,
+        onAskToEndGoal = viewModel::askToEndGoal,
+        onKeepTraining = viewModel::keepTraining,
+        onEndGoal = viewModel::endGoal,
         onUpdateRace = viewModel::updateRace,
         onSubmitRace = viewModel::submitRace,
         onRetry = viewModel::retry,
@@ -130,6 +136,11 @@ fun NextPlanContent(
     onBack: () -> Unit,
     onSelect: (NextChoice) -> Unit,
     onContinue: () -> Unit,
+    onSelectChange: (GoalChange) -> Unit,
+    onContinueChange: () -> Unit,
+    onAskToEndGoal: () -> Unit,
+    onKeepTraining: () -> Unit,
+    onEndGoal: () -> Unit,
     onUpdateRace: ((RaceGoalForm) -> RaceGoalForm) -> Unit,
     onSubmitRace: () -> Unit,
     onRetry: () -> Unit,
@@ -139,7 +150,33 @@ fun NextPlanContent(
     today: LocalDate = LocalDate.now()
 ) {
     when (stage) {
-        Stage.Loading, Stage.RevealLoading -> PlanRevealLoading()
+        Stage.Loading -> CenteredProgress(modifier = Modifier.background(MaterialTheme.colorScheme.background))
+        Stage.RevealLoading -> PlanRevealLoading()
+        is Stage.LoadError -> FlowPage(onBack = onBack) {
+            Spacer(modifier = Modifier.height(Spacing.xl))
+            FlowBodyText(stage.message, textAlign = TextAlign.Center)
+            PrimaryButton(text = "Try again", onClick = onRetry)
+        }
+        is Stage.ChangeGoal -> {
+            FlowPage(onBack = onBack) {
+                ChangeGoalSection(
+                    state = stage.state,
+                    unitSystem = unitSystem,
+                    onSelect = onSelectChange,
+                    onContinue = onContinueChange,
+                    onRetryFailed = onRetry,
+                    onEndGoal = onAskToEndGoal
+                )
+            }
+            if (stage.state.confirmingEnd) {
+                EndGoalDialog(
+                    state = stage.state,
+                    unitSystem = unitSystem,
+                    onKeepTraining = onKeepTraining,
+                    onEndGoal = onEndGoal
+                )
+            }
+        }
         is Stage.Choose -> FlowPage(onBack = onBack) {
             WhatsNextSection(
                 state = stage.options,
@@ -160,16 +197,16 @@ fun NextPlanContent(
         is Stage.Building -> PlanBuildingContent(
             errorMessage = stage.error,
             onRetry = onRetry,
-            title = "Building your next plan",
-            message = "Your coach is building on everything from your last block. You can leave this screen, and we'll let you know when it's ready.",
+            title = buildingTitle(stage.kind),
+            message = buildingMessage(stage.kind, stage.notice),
             topActionLabel = "Close",
             onTopAction = onBack
         )
         is Stage.Failed -> PlanBuildingContent(
             errorMessage = stage.message,
             onRetry = onRetry,
-            title = "Your next plan wasn't built",
-            message = "Nothing has changed in your current plan.",
+            title = buildFailedTitle(stage.kind),
+            message = buildFailedMessage(stage.kind),
             topActionLabel = "Close",
             onTopAction = onBack
         )
@@ -180,13 +217,33 @@ fun NextPlanContent(
             confirmError = stage.confirmError,
             isConfirming = stage.confirming,
             onConfirm = onConfirm,
-            title = "Your next plan",
+            title = revealTitle(stage.kind),
             confirmLabel = "Start this plan",
             onClose = onBack,
-            onChooseAgain = onChooseAgain
+            onChooseAgain = onChooseAgain,
+            closing = stage.switchSentence?.let { sentence ->
+                {
+                    SwitchPlanCard(
+                        sentence = sentence,
+                        confirming = stage.confirming,
+                        error = stage.confirmError,
+                        onConfirm = onConfirm,
+                        onChooseAgain = onChooseAgain
+                    )
+                }
+            }
         )
         is Stage.Unavailable -> FlowPage(onBack = onBack) {
             Spacer(modifier = Modifier.height(Spacing.xl))
+            stage.title?.let {
+                Text(
+                    text = it,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = flowStyle(FontWeight.SemiBold, 22.sp, 28.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+            }
             FlowBodyText(stage.message, textAlign = TextAlign.Center)
             PrimaryButton(text = "Back to Home", onClick = onExitToHome)
         }
@@ -239,7 +296,7 @@ private fun RaceGoalPage(
         // With the keyboard up the sheet grows, but never over the back button.
         val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val sheetLimit = maxHeight - statusBarHeight - RACE_BACK_CLEARANCE
-        GuidedBackdrop(title = "Your Next Race", imageRes = R.drawable.onboarding_goal, titleTopInset = 40.dp)
+        GuidedBackdrop(title = if (form.currentRace == null) "Your Next Race" else "Your Race", imageRes = R.drawable.onboarding_goal, titleTopInset = 40.dp)
         IconButton(
             onClick = onBack,
             modifier = Modifier
@@ -268,15 +325,25 @@ private fun RaceGoalPage(
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 FlowBodyText(
-                    "Tell your coach about the race. Your next plan builds toward it from the fitness you just earned."
+                    if (form.currentRace == null) {
+                        "Tell your coach about the race. Your next plan builds toward it from the fitness you just earned."
+                    } else {
+                        "Same race. Your plan is rebuilt from today, and the weeks you have done still count."
+                    }
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    RaceDistanceSelector(
-                        options = standardRaceDistances,
-                        distanceM = form.distanceM,
-                        onDistanceChange = { meters -> onUpdate { it.copy(distanceM = meters) } }
-                    )
+                    form.currentRace?.let { FixedRow("Race", it.name) }
+                    val fixedDistance = form.currentRace?.distanceLabel
+                    if (fixedDistance != null) {
+                        FixedRow("Distance", fixedDistance)
+                    } else {
+                        RaceDistanceSelector(
+                            options = standardRaceDistances,
+                            distanceM = form.distanceM,
+                            onDistanceChange = { meters -> onUpdate { it.copy(distanceM = meters) } }
+                        )
+                    }
                     // A postponed race at a distance the segments don't offer; five segments don't fit.
                     form.customDistanceM?.let { meters ->
                         FilterChip(
@@ -315,14 +382,16 @@ private fun RaceGoalPage(
                     }
                 }
 
-                OutlinedTextField(
-                    value = form.name,
-                    onValueChange = { v -> onUpdate { it.copy(name = v.take(NextPlanRequest.MAX_RACE_NAME_LENGTH)) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Race name (optional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done)
-                )
+                if (form.currentRace == null) {
+                    OutlinedTextField(
+                        value = form.name,
+                        onValueChange = { v -> onUpdate { it.copy(name = v.take(NextPlanRequest.MAX_RACE_NAME_LENGTH)) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Race name (optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done)
+                    )
+                }
 
                 stage.error?.let {
                     Text(
@@ -355,6 +424,20 @@ private fun raceDates(today: LocalDate): SelectableDates = object : SelectableDa
         isValidRaceDate(Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate(), today)
 
     override fun isSelectableYear(year: Int): Boolean = year in today.year..latestRaceDate(today).year
+}
+
+/** A part of the current race that stays as it is, laid out like the date row. */
+@Composable
+private fun FixedRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = value,
+            modifier = Modifier.padding(horizontal = Spacing.sm + Spacing.xs),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Composable
@@ -412,6 +495,11 @@ private fun FlowPreviewFrame(stage: Stage, darkTheme: Boolean = false) {
                 onBack = {},
                 onSelect = {},
                 onContinue = {},
+                onSelectChange = {},
+                onContinueChange = {},
+                onAskToEndGoal = {},
+                onKeepTraining = {},
+                onEndGoal = {},
                 onUpdateRace = {},
                 onSubmitRace = {},
                 onRetry = {},
@@ -480,6 +568,75 @@ private fun NextPlanRevealPreview() {
 @Composable
 private fun NextPlanRevealDarkPreview() {
     FlowPreviewFrame(Stage.Reveal(previewPlan, confirmError = NextPlanViewModel.PLAN_CHANGED), darkTheme = true)
+}
+
+@Preview(name = "Loading", heightDp = 600)
+@Composable
+private fun NextPlanLoadingPreview() {
+    FlowPreviewFrame(Stage.Loading)
+}
+
+@Preview(name = "Goal not loaded", heightDp = 600)
+@Composable
+private fun NextPlanLoadErrorPreview() {
+    FlowPreviewFrame(Stage.LoadError(NextPlanViewModel.GOAL_NOT_LOADED))
+}
+
+@Preview(name = "Your goal", heightDp = 900)
+@Composable
+private fun NextPlanChangeGoalPreview() {
+    FlowPreviewFrame(Stage.ChangeGoal(ChangeGoalState(previewRaceGoal)))
+}
+
+@Preview(name = "Move the current race", heightDp = 900)
+@Composable
+private fun NextPlanMoveRacePreview() {
+    FlowPreviewFrame(Stage.Race(currentRaceForm(previewRaceGoal)))
+}
+
+@Preview(name = "Move the current race, server error, dark", heightDp = 900)
+@Composable
+private fun NextPlanMoveRaceErrorPreview() {
+    FlowPreviewFrame(
+        Stage.Race(currentRaceForm(previewRaceGoal), error = "Change the race date or goal time to rebuild the plan"),
+        darkTheme = true
+    )
+}
+
+@Preview(name = "Building the updated plan", heightDp = 800)
+@Composable
+private fun NextPlanBuildingUpdatePreview() {
+    FlowPreviewFrame(Stage.Building(kind = BuildKind.SameRace))
+}
+
+@Preview(name = "Already being built", heightDp = 800)
+@Composable
+private fun NextPlanAlreadyBuildingPreview() {
+    FlowPreviewFrame(Stage.Building(kind = BuildKind.ReplacesGoal, notice = "A plan is already being built"))
+}
+
+@Preview(name = "Updated plan failed", heightDp = 800)
+@Composable
+private fun NextPlanUpdateFailedPreview() {
+    FlowPreviewFrame(Stage.Failed(NextPlanViewModel.BUILD_FAILED, NextChoice.race, BuildKind.SameRace))
+}
+
+@Preview(name = "Reveal during a goal", heightDp = 1300)
+@Composable
+private fun NextPlanSwitchPreview() {
+    FlowPreviewFrame(
+        Stage.Reveal(
+            previewPlan,
+            kind = BuildKind.SameRace,
+            switchSentence = "Your race moves to May 16. The 5 weeks you have trained still count."
+        )
+    )
+}
+
+@Preview(name = "Goal ended elsewhere", heightDp = 600)
+@Composable
+private fun NextPlanNoActiveGoalPreview() {
+    FlowPreviewFrame(Stage.Unavailable(NextPlanViewModel.CHOOSE_ON_PLAN_TAB, NextPlanViewModel.NO_ACTIVE_GOAL))
 }
 
 @Preview(name = "Unavailable", heightDp = 600)

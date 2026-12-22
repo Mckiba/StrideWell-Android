@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -88,7 +90,8 @@ fun WhatsNextSection(
             ) {
                 nextOptions.forEach { option ->
                     NextOptionCard(
-                        option = option,
+                        title = option.title,
+                        subtitle = option.subtitle,
                         selected = state.selection == option.choice,
                         isCoachPick = state.suggestion == option.choice,
                         enabled = !state.submitting,
@@ -133,13 +136,15 @@ fun WhatsNextSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NextOptionCard(
-    option: NextOption,
+internal fun NextOptionCard(
+    title: String,
+    subtitle: String,
     selected: Boolean,
-    isCoachPick: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isCoachPick: Boolean = false
 ) {
     val shape = RoundedCornerShape(CornerRadius.md)
     val border = if (selected) {
@@ -165,35 +170,28 @@ private fun NextOptionCard(
             modifier = Modifier.padding(horizontal = Spacing.sm)
         )
         Column(modifier = Modifier.weight(1f).padding(end = Spacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
-                    text = option.title,
+                    text = title,
                     style = nextStyle(FontWeight.SemiBold, 17.sp, 22.sp),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (isCoachPick) CoachPickBadge()
+                if (isCoachPick) {
+                    Text(
+                        text = "Coach's pick",
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        style = nextStyle(FontWeight.SemiBold, 14.sp, 19.sp),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
             Text(
-                text = option.subtitle,
+                text = subtitle,
                 style = nextStyle(FontWeight.Normal, 14.sp, 19.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
-}
-
-@Composable
-private fun CoachPickBadge() {
-    val accent = MaterialTheme.colorScheme.primary
-    Text(
-        text = "COACH'S PICK",
-        modifier = Modifier
-            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
-            .padding(horizontal = Spacing.sm, vertical = 3.dp),
-        style = nextStyle(FontWeight.SemiBold, 10.sp, 12.sp),
-        color = accent,
-        maxLines = 1
-    )
 }
 
 @Composable
@@ -265,6 +263,18 @@ private fun WhatsNextCoachPickPreview() {
             suggestionReason = "Your coach suggests a new race while this fitness is fresh."
         )
     )
+}
+
+@Preview(name = "Coach's pick, dark")
+@Composable
+private fun WhatsNextCoachPickDarkPreview() {
+    SectionPreviewFrame(WhatsNextState(suggestion = NextChoice.fitness), darkTheme = true)
+}
+
+@Preview(name = "Coach's pick, large font", widthDp = 360, fontScale = 1.6f)
+@Composable
+private fun WhatsNextCoachPickLargeFontPreview() {
+    SectionPreviewFrame(WhatsNextState(suggestion = NextChoice.fitness))
 }
 
 @Preview(name = "Result pending")

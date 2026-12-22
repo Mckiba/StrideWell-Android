@@ -8,6 +8,7 @@ enum class DecisionTrigger {
     user_requested_recalc, fatigue_flag, injury_flag, onboarding,
     fitness_profile_updated, block_review_drift, block_review_replan,
     modified_workout, cycle_completed, maintenance_extended,
+    next_goal, goal_updated, goal_ended,
 
     /** Any trigger this version does not know. Never sent by the server. */
     unknown

@@ -529,6 +529,66 @@ class GoalRecapViewModelTest {
 
         assertEquals(0, nextSource.statusCalls)
     }
+
+    // MARK: - Past plans and sharing
+
+    private fun recapViewModel(
+        fromPastPlans: Boolean = false,
+        images: RecapImageSource = RecapImageSource { _, _ -> null }
+    ) = GoalRecapViewModel("cyc_1", source, nextSource, flowOf(UnitSystem.IMPERIAL), chatEntry, fromPastPlans, images)
+
+    @Test
+    fun fromPastPlans_hidesWhatsNextButTakesAMissingResult() = runTest(dispatcher) {
+        nextSource.goalSummary.value = recoveringSummary("cyc_1")
+        source.reply(awaitingResult)
+        val vm = recapViewModel(fromPastPlans = true)
+        runCurrent()
+        assertFalse(vm.uiState.value.showsWhatsNext)
+
+        source.recordReply = ApiResult.Success(recordedResponse)
+        vm.submit(RaceResultRequest.finishTime(5_900))
+        runCurrent()
+        assertEquals(RaceResult.manual, vm.recap.race_result)
+    }
+
+    @Test
+    fun share_drawsTheCardOnceAndOpensTheSheet() = runTest(dispatcher) {
+        source.reply(rebuilt)
+        val drawn = mutableListOf<ShareCardContent>()
+        val vm = recapViewModel(images = RecapImageSource { content, cycleId -> drawn += content; "content://recap/$cycleId" })
+        val opened = mutableListOf<String>()
+        backgroundScope.launch { vm.shareImages.collect { opened += it } }
+        runCurrent()
+
+        vm.share()
+        vm.share()
+        assertTrue(vm.uiState.value.share.preparing)
+        runCurrent()
+
+        assertEquals("1:38:20", drawn.single().hero)
+        assertEquals(listOf("content://recap/cyc_1"), opened)
+        assertEquals(GoalRecapViewModel.ShareState(), vm.uiState.value.share)
+    }
+
+    @Test
+    fun share_saysWhenTheImageCouldNotBeMade() = runTest(dispatcher) {
+        source.reply(rebuilt)
+        val vm = recapViewModel()
+        runCurrent()
+        vm.share()
+        runCurrent()
+        assertEquals(GoalRecapViewModel.SHARE_FAILED, vm.uiState.value.share.error)
+    }
+
+    @Test
+    fun share_doesNothingWhileTheResultIsMissing() = runTest(dispatcher) {
+        source.reply(awaitingResult)
+        val vm = recapViewModel()
+        runCurrent()
+        vm.share()
+        runCurrent()
+        assertEquals(GoalRecapViewModel.ShareState(), vm.uiState.value.share)
+    }
 }
 
 private class FakeRecapSource : RecapSource {
