@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stridewell.app.ui.components.LightStatusBarIcons
 import com.stridewell.app.ui.theme.InterFamily
 import com.stridewell.app.ui.theme.Spacing
 
@@ -63,6 +64,7 @@ fun GuidedScreenScaffold(
  */
 @Composable
 internal fun BoxScope.GuidedBackdrop(title: String, @DrawableRes imageRes: Int, titleTopInset: Dp = 0.dp) {
+    LightStatusBarIcons()
     Image(
         painter = painterResource(imageRes),
         contentDescription = null,

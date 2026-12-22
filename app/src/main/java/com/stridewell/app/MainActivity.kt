@@ -1,14 +1,19 @@
 package com.stridewell.app
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,6 +25,7 @@ import com.stridewell.app.navigation.StridewellNavHost
 import com.stridewell.app.notifications.NEXT_PLAN_DEEP_LINK
 import com.stridewell.app.notifications.RECAP_DEEP_LINK
 import com.stridewell.app.ui.auth.LaunchViewModel
+import com.stridewell.app.ui.components.LocalLightStatusBarRequests
 import com.stridewell.app.ui.theme.StridewellTheme
 import com.stridewell.app.util.AppTheme
 import com.stridewell.app.util.UnitPreference
@@ -30,6 +36,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Named
+
+// Behind the three navigation buttons, as enableEdgeToEdge() draws it by default.
+private val NAV_SCRIM_LIGHT = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val NAV_SCRIM_DARK = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -114,17 +124,30 @@ class MainActivity : ComponentActivity() {
                 settingsRepository.unitSystem.collect { UnitPreference.current = it }
             }
 
-            StridewellTheme(darkTheme = appTheme.isDark(systemIsDark)) {
+            // The system bar icons follow the app's theme, which can differ from the phone's.
+            val darkTheme = appTheme.isDark(systemIsDark)
+            val lightStatusBarRequests = remember { mutableIntStateOf(0) }
+            val lightStatusBarIcons = darkTheme || lightStatusBarRequests.intValue > 0
+            LaunchedEffect(darkTheme, lightStatusBarIcons) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { lightStatusBarIcons },
+                    navigationBarStyle = SystemBarStyle.auto(NAV_SCRIM_LIGHT, NAV_SCRIM_DARK) { darkTheme }
+                )
+            }
+
+            StridewellTheme(darkTheme = darkTheme) {
                 val launchState by launchViewModel.state.collectAsStateWithLifecycle()
 
-                StridewellNavHost(
-                    launchState               = launchState,
-                    unauthorizedFlow          = unauthorizedFlow,
-                    notificationDeepLinkFlow  = notificationDeepLinkFlow,
-                    chatEntryMessageFlow      = chatEntryMessageFlow,
-                    recapCycleIdFlow          = recapCycleIdFlow,
-                    nextPlanRequestIdFlow     = nextPlanRequestIdFlow,
-                )
+                CompositionLocalProvider(LocalLightStatusBarRequests provides lightStatusBarRequests) {
+                    StridewellNavHost(
+                        launchState               = launchState,
+                        unauthorizedFlow          = unauthorizedFlow,
+                        notificationDeepLinkFlow  = notificationDeepLinkFlow,
+                        chatEntryMessageFlow      = chatEntryMessageFlow,
+                        recapCycleIdFlow          = recapCycleIdFlow,
+                        nextPlanRequestIdFlow     = nextPlanRequestIdFlow,
+                    )
+                }
             }
         }
     }

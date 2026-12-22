@@ -43,6 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stridewell.R
 import com.stridewell.app.model.OnboardingStatus
+import com.stridewell.app.ui.components.LightStatusBarIcons
 import com.stridewell.app.ui.components.PrimaryButton
 import com.stridewell.app.ui.theme.AccentLight
 import com.stridewell.app.ui.theme.CornerRadius
@@ -68,6 +69,8 @@ fun WelcomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    LightStatusBarIcons()
 
     // Navigate once social sign-in succeeds
     LaunchedEffect(uiState.signedIn) {
