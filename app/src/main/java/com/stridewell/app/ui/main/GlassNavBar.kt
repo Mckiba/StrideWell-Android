@@ -33,8 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.stridewell.app.ui.theme.StridewellTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -43,6 +43,9 @@ import dev.chrisbanes.haze.hazeEffect
 
 private val NavShape = RoundedCornerShape(32.dp)
 private val NavHeight = 68.dp
+
+/** The tabs share the width of the bar, so their labels stop growing before they touch. */
+private const val MAX_LABEL_FONT_SCALE = 1.1f
 
 @Composable
 fun GlassNavBar(
@@ -187,12 +190,14 @@ private fun GlassNavItem(
             )
         }
         Spacer(Modifier.height(2.dp))
+        val density = LocalDensity.current
+        val labelScale = density.fontScale.coerceAtMost(MAX_LABEL_FONT_SCALE)
         Text(
             text = tab.label,
             color = iconColor,
-            fontSize = 10.sp,
+            fontSize = with(density) { (10 * labelScale).dp.toSp() },
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            lineHeight = 12.sp,
+            lineHeight = with(density) { (12 * labelScale).dp.toSp() },
             maxLines = 1
         )
     }
@@ -247,6 +252,18 @@ private fun GlassNavBarSearchSelectedDarkPreview() {
     StridewellTheme(darkTheme = true) {
         GlassNavBar(
             selectedTab = MainTab.Search,
+            onTabSelected = {},
+            hazeState = remember { HazeState() }
+        )
+    }
+}
+
+@Preview(name = "Large font", showBackground = true, widthDp = 360, fontScale = 1.6f)
+@Composable
+private fun GlassNavBarLargeFontPreview() {
+    StridewellTheme {
+        GlassNavBar(
+            selectedTab = MainTab.Plan,
             onTabSelected = {},
             hazeState = remember { HazeState() }
         )

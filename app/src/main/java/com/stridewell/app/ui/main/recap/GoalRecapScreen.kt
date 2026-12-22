@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,8 +45,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.TextUnit
@@ -371,8 +374,24 @@ private fun FinishedRace(recap: CycleRecap, unitSystem: UnitSystem) {
     }
     if (tiles.isNotEmpty()) {
         RecapDivider()
-        Row(modifier = Modifier.fillMaxWidth()) {
-            tiles.forEach { (value, label) -> RecapStatTile(value, label, Modifier.weight(1f)) }
+        RaceStats(tiles)
+    }
+}
+
+/** Side by side, or one per line when a value is too wide for its share. */
+@Composable
+private fun RaceStats(stats: List<Pair<String, String>>) {
+    val measurer = rememberTextMeasurer()
+    val style = recapStatValueStyle()
+    val gap = with(LocalDensity.current) { Spacing.sm.roundToPx() }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val share = constraints.maxWidth / stats.size
+        if (stats.all { (value, _) -> measurer.measure(value, style, maxLines = 1).size.width + gap <= share }) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                stats.forEach { (value, label) -> RecapStatTile(value, label, Modifier.weight(1f)) }
+            }
+        } else {
+            Column { stats.forEach { (value, label) -> RecapDetailRow(label, value) } }
         }
     }
 }
@@ -742,7 +761,7 @@ internal fun RecapStatTile(value: String, label: String, modifier: Modifier = Mo
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            style = recapStyle(FontWeight.SemiBold, 20.sp, 26.sp),
+            style = recapStatValueStyle(),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1
         )
@@ -777,6 +796,8 @@ private fun RecapDetailRow(label: String, value: String) {
         )
     }
 }
+
+private fun recapStatValueStyle() = recapStyle(FontWeight.SemiBold, 20.sp, 26.sp)
 
 private fun recapStyle(weight: FontWeight, size: TextUnit, lineHeight: TextUnit) = TextStyle(
     fontFamily = SofiaSansFamily,
