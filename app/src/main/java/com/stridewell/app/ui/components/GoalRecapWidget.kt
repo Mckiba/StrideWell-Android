@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -95,13 +96,13 @@ fun GoalRecapWidget(
                 onClick = onOpen,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp),
+                    .heightIn(min = 46.dp),
                 shape = RoundedCornerShape(CornerRadius.sm),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = Color.White
                 ),
-                contentPadding = PaddingValues(horizontal = Spacing.md)
+                contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
             ) {
                 Text(
                     text = content.actionLabel,

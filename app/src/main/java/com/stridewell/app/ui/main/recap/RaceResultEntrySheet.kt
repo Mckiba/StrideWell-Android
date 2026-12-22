@@ -15,10 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -42,6 +39,7 @@ import com.stridewell.app.model.DidNotRaceReason
 import com.stridewell.app.model.RaceResultRequest
 import com.stridewell.app.model.Run
 import com.stridewell.app.ui.components.PrimaryButton
+import com.stridewell.app.ui.components.TimeFields
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.Candidates
 import com.stridewell.app.ui.main.recap.GoalRecapViewModel.EntryMode
 import com.stridewell.app.ui.theme.CornerRadius
@@ -196,11 +194,13 @@ private fun FinishTimeEntry(
 
     SheetTitle("Enter my finish time")
     SheetSubtitle("Your official or watch time.")
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        TimeField(hours, { hours = it.digitsOnly(2) }, "Hours", Modifier.weight(1f))
-        TimeField(minutes, { minutes = it.digitsOnly(2) }, "Minutes", Modifier.weight(1f))
-        TimeField(seconds, { seconds = it.digitsOnly(2) }, "Seconds", Modifier.weight(1f), ImeAction.Done)
-    }
+    TimeFields(
+        hours, minutes, seconds,
+        onHoursChange = { hours = it },
+        onMinutesChange = { minutes = it },
+        onSecondsChange = { seconds = it },
+        lastImeAction = ImeAction.Done
+    )
     if (anyEntered && total == null) {
         Text(
             text = "Enter a time between 1:00 and 48:00:00, with minutes and seconds under 60.",
@@ -217,26 +217,6 @@ private fun FinishTimeEntry(
         isLoading = submitting
     )
 }
-
-@Composable
-private fun TimeField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    imeAction: ImeAction = ImeAction.Next
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction)
-    )
-}
-
-private fun String.digitsOnly(maxLength: Int): String = filter(Char::isDigit).take(maxLength)
 
 // MARK: - Didn't race
 

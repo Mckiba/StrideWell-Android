@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +31,8 @@ fun HeatmapBackgroundView(
 ) {
     val state by heatmapViewModel.state.collectAsStateWithLifecycle()
     var renderSize by remember { mutableStateOf(IntSize.Zero) }
+    // Shown until the heatmap is ready.
+    val placeholder = if (isDarkTheme) Color.Black else MaterialTheme.colorScheme.background
 
     LaunchedEffect(hasLocationPermission) {
         heatmapViewModel.setLocationPermissionGranted(hasLocationPermission)
@@ -73,7 +76,7 @@ fun HeatmapBackgroundView(
         when (val current = state) {
             HeatmapState.Idle,
             HeatmapState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+                Box(modifier = Modifier.fillMaxSize().background(placeholder))
             }
             HeatmapState.Insufficient,
             is HeatmapState.Error -> {
@@ -82,7 +85,8 @@ fun HeatmapBackgroundView(
                         .fillMaxSize()
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(Color(0xFF0D1117), Color(0xFF1A1F2E))
+                                colors = if (isDarkTheme) listOf(Color(0xFF0D1117), Color(0xFF1A1F2E))
+                                else listOf(Color(0xFFF7F9FC), Color(0xFFE6ECF4))
                             )
                         )
                 )
@@ -99,7 +103,7 @@ fun HeatmapBackgroundView(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+                    Box(modifier = Modifier.fillMaxSize().background(placeholder))
                 }
                 Box(
                     modifier = Modifier

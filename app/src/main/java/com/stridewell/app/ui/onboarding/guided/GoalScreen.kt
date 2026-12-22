@@ -1,6 +1,7 @@
 package com.stridewell.app.ui.onboarding.guided
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stridewell.R
 import com.stridewell.app.data.OnboardingSessionStore
@@ -211,7 +215,7 @@ private fun RaceDetailRow(
     }
 }
 
-/** Segmented race distance picker, shared by onboarding and the next-race goal. */
+/** Segmented race distance picker, shared by onboarding and the next-race goal. Two rows when a label would be cut off. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RaceDistanceSelector(
@@ -220,16 +224,31 @@ internal fun RaceDistanceSelector(
     onDistanceChange: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, d ->
-            SegmentedButton(
-                selected = distanceM == d.meters,
-                onClick = { onDistanceChange(d.meters) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size)
-            ) { Text(d.label, maxLines = 1) }
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val padding = with(LocalDensity.current) { (SEGMENT_PADDING * 2).roundToPx() }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val share = constraints.maxWidth / options.size - padding
+        val fits = options.all { measurer.measure(it.label, style, maxLines = 1).size.width <= share }
+        Column {
+            (if (fits) listOf(options) else options.chunked(2)).forEach { row ->
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    row.forEachIndexed { index, d ->
+                        SegmentedButton(
+                            selected = distanceM == d.meters,
+                            onClick = { onDistanceChange(d.meters) },
+                            shape = SegmentedButtonDefaults.itemShape(index, row.size),
+                            icon = {}
+                        ) { Text(d.label, style = style, maxLines = 1) }
+                    }
+                }
+            }
         }
     }
 }
+
+// Beside the label in a SegmentedButton, with a little room for its border.
+private val SEGMENT_PADDING = 13.dp
 
 /**
  * Label plus a button that opens a date picker, shared by onboarding and the next-race goal.
