@@ -7,6 +7,7 @@ import com.stridewell.app.model.ConfirmNextPlanResponse
 import com.stridewell.app.model.CycleKind
 import com.stridewell.app.model.CycleRecap
 import com.stridewell.app.model.CycleStatus
+import com.stridewell.app.model.EndGoalResponse
 import com.stridewell.app.model.GoalCompletion
 import com.stridewell.app.model.GoalSummary
 import com.stridewell.app.model.NextChoice
@@ -20,6 +21,7 @@ import com.stridewell.app.model.RaceResultRequest
 import com.stridewell.app.model.RaceResultResponse
 import com.stridewell.app.model.RecapStatus
 import com.stridewell.app.model.Run
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Goal-summary while recovering after [cycleId]. */
@@ -31,6 +33,13 @@ internal fun recoveringSummary(cycleId: String = "cyc_1") = goalSummary(
 
 /** Goal-summary once a new goal is active. */
 internal fun activeGoalSummary(cycleId: String = "cyc_2") = goalSummary(cycleId = cycleId, kind = CycleKind.goal)
+
+/** Week 6 of 12 for a marathon on 2 May 2027. */
+internal fun raceGoalSummary() = previewRaceGoal
+
+/** Recovery after a goal was ended early: its own cycle, with no completed goal behind it. */
+internal fun recoveringAfterEndedGoal() = goalSummary(cycleId = "cyc_easy", kind = CycleKind.recovery)
+    .copy(cycle_status = CycleStatus.active, goal_label = "Easy maintenance")
 
 private fun goalSummary(cycleId: String, kind: CycleKind, completion: GoalCompletion? = null) = GoalSummary(
     goal_type = "race",
@@ -95,6 +104,18 @@ internal class FakeNextPlanSource(summary: GoalSummary? = null) : NextPlanSource
         ApiResult.Success(ConfirmNextPlanResponse(status = "confirmed", cycle_id = "cyc_next"))
 
     val reloads = mutableListOf<String>()
+
+    val endRequests = mutableListOf<String>()
+    var endReply: ApiResult<EndGoalResponse> =
+        ApiResult.Success(EndGoalResponse(status = CycleStatus.ended_early, plan_version_id = "pv_easy"))
+
+    override val planReplaced = MutableSharedFlow<Unit>()
+
+    override suspend fun endGoal(cycleId: String): ApiResult<EndGoalResponse> {
+        endRequests += cycleId
+        if (endReply is ApiResult.Success) goalSummary.value = recoveringAfterEndedGoal()
+        return endReply
+    }
 
     override suspend fun refreshGoalSummary() {
         refreshCalls++

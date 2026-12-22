@@ -37,6 +37,7 @@ import com.stridewell.app.ui.main.MainContainerScreen
 import com.stridewell.app.ui.background.heatmap.HeatmapBackgroundView
 import com.stridewell.app.ui.background.heatmap.HeatmapViewModel
 import com.stridewell.app.ui.main.nextplan.NextPlanScreen
+import com.stridewell.app.ui.main.pastplans.PastPlansScreen
 import com.stridewell.app.ui.main.recap.GoalRecapScreen
 import com.stridewell.app.ui.main.chat.ChatViewModel
 import com.stridewell.app.ui.main.detail.RunDetailScreen
@@ -327,6 +328,7 @@ fun StridewellNavHost(
                 onChooseNextGoal = { cycleId ->
                     navController.navigate(Route.NextPlan.destination(NextPlanEntry.choose, cycleId = cycleId))
                 },
+                onOpenPastPlans = { navController.navigate(Route.PastPlans.path) },
                 onOpenFitnessProfile = { navController.navigate(Route.FitnessProfile.path) },
                 onOpenWeeklySummary  = { navController.navigate(Route.WeeklySummary.path) },
                 notificationDeepLinkFlow = notificationDeepLinkFlow,
@@ -382,7 +384,11 @@ fun StridewellNavHost(
         composable(
             route = Route.GoalRecap.path,
             arguments = listOf(
-                navArgument(Route.GoalRecap.argCycleId) { type = NavType.StringType }
+                navArgument(Route.GoalRecap.argCycleId) { type = NavType.StringType },
+                navArgument(Route.GoalRecap.argPastPlans) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
             )
         ) { backStackEntry ->
             val context = LocalContext.current
@@ -411,6 +417,15 @@ fun StridewellNavHost(
                             heatmapViewModel = it
                         )
                     }
+                }
+            )
+        }
+
+        composable(Route.PastPlans.path) {
+            PastPlansScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRecap = { cycleId ->
+                    Route.GoalRecap.destination(cycleId, fromPastPlans = true)?.let { navController.navigate(it) }
                 }
             )
         }

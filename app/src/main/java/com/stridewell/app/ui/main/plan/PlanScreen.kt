@@ -17,6 +17,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +28,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.stridewell.app.model.PlanDayStatus
 import com.stridewell.app.ui.background.heatmap.HeatmapBackgroundView
 import com.stridewell.app.ui.background.heatmap.HeatmapViewModel
@@ -49,13 +53,21 @@ fun PlanScreen(
     onOpenWeeklySummary: () -> Unit = {},
     onNavigateToRunDetail: (String) -> Unit = {},
     onChooseNextGoal: (cycleId: String?) -> Unit = {},
+    onOpenPastPlans: () -> Unit = {},
     hasLocationPermission: Boolean,
     heatmapViewModel: HeatmapViewModel,
     modifier: Modifier = Modifier,
-    viewModel: PlanViewModel = hiltViewModel()
+    viewModel: PlanViewModel = hiltViewModel(),
+    goalViewModel: PlanGoalViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val goalRow by goalViewModel.row.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    LaunchedEffect(goalViewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { goalViewModel.followRequestedPlan() }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         HeatmapBackgroundView(
@@ -86,7 +98,10 @@ fun PlanScreen(
             PlanViewModel.ScreenState.Loaded -> {
                 PullToRefreshBox(
                     isRefreshing = uiState.isRefreshing,
-                    onRefresh = viewModel::pullToRefresh,
+                    onRefresh = {
+                        viewModel.pullToRefresh()
+                        goalViewModel.refresh()
+                    },
                     modifier = Modifier.fillMaxSize()
                 ) {
                     LazyColumn(
@@ -151,7 +166,8 @@ fun PlanScreen(
                                 days = uiState.displayedWeek?.days.orEmpty(),
                                 weekRuns = uiState.weekRuns,
                                 monday = uiState.selectedMonday,
-                                unitSystem = uiState.unitSystem
+                                unitSystem = uiState.unitSystem,
+                                phaseLabel = uiState.displayedWeek?.phase_label
                             )
                         }
 
@@ -204,24 +220,29 @@ fun PlanScreen(
                             }
                         }
 
-                        val week = uiState.displayedWeek
-                        if (week != null && (week.phase_label != null || week.coaching_notes != null)) {
+                        val coachingNotes = uiState.displayedWeek?.coaching_notes
+                        if (!coachingNotes.isNullOrBlank()) {
                             item {
                                 androidx.compose.material3.Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     tonalElevation = 2.dp,
                                     shadowElevation = 2.dp
                                 ) {
-                                    Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                        week.phase_label?.let {
-                                            Text(it.replace("_", " ").replaceFirstChar { c -> c.uppercase() }, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        week.coaching_notes?.let {
-                                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
+                                    Text(
+                                        text = coachingNotes,
+                                        modifier = Modifier.padding(Spacing.md),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
+                        }
+
+                        item(key = "goal") {
+                            PlanGoalCard(
+                                goal = goalRow,
+                                onOpenGoal = { onChooseNextGoal(null) },
+                                onOpenPastPlans = onOpenPastPlans
+                            )
                         }
                     }
                 }

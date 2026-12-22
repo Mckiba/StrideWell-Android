@@ -31,6 +31,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -47,7 +49,10 @@ class GoalRecapViewModel internal constructor(
     private val recapSource: RecapSource,
     private val nextPlanSource: NextPlanSource,
     unitSystem: Flow<UnitSystem>,
-    private val chatEntryMessageFlow: MutableStateFlow<String?>
+    private val chatEntryMessageFlow: MutableStateFlow<String?>,
+    /** Opened from the past plans list: read-only, except for a missing race result. */
+    val fromPastPlans: Boolean = false,
+    private val imageSource: RecapImageSource = RecapImageSource { _, _ -> null }
 ) : ViewModel() {
 
     @Inject
@@ -56,13 +61,16 @@ class GoalRecapViewModel internal constructor(
         recapRepository: RecapRepository,
         nextPlanRepository: NextPlanRepository,
         settingsRepository: SettingsRepository,
+        recapShareImages: RecapShareImages,
         @Named("chatEntryMessage") chatEntryMessageFlow: MutableStateFlow<String?>
     ) : this(
         cycleId = savedStateHandle.get<String>(Route.GoalRecap.argCycleId).orEmpty(),
         recapSource = recapRepository,
         nextPlanSource = nextPlanRepository,
         unitSystem = settingsRepository.unitSystem,
-        chatEntryMessageFlow = chatEntryMessageFlow
+        chatEntryMessageFlow = chatEntryMessageFlow,
+        fromPastPlans = savedStateHandle.get<Boolean>(Route.GoalRecap.argPastPlans) == true,
+        imageSource = recapShareImages
     )
 
     sealed interface Content {
@@ -80,6 +88,8 @@ class GoalRecapViewModel internal constructor(
         data class Error(val message: String) : Candidates
     }
 
+    data class ShareState(val preparing: Boolean = false, val error: String? = null)
+
     data class UiState(
         val content: Content = Content.Loading,
         val unitSystem: UnitSystem = UnitSystem.METRIC,
@@ -89,7 +99,8 @@ class GoalRecapViewModel internal constructor(
         val entryError: String? = null,
         /** True while the athlete is on the recovery cycle that follows this goal. */
         val showsWhatsNext: Boolean = false,
-        val whatsNext: WhatsNextState = WhatsNextState()
+        val whatsNext: WhatsNextState = WhatsNextState(),
+        val share: ShareState = ShareState()
     ) {
         val recap: CycleRecap? get() = (content as? Content.Loaded)?.recap
     }
@@ -99,6 +110,10 @@ class GoalRecapViewModel internal constructor(
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    private val _shareImages = Channel<String>(Channel.BUFFERED)
+    /** Content URIs of images ready for the share sheet. */
+    val shareImages: Flow<String> = _shareImages.receiveAsFlow()
 
     /** The result this screen recorded, shown until the rebuilt stats include it. */
     private var recorded: RaceResultResponse? = null
@@ -120,7 +135,8 @@ class GoalRecapViewModel internal constructor(
         if (hasCycle) {
             viewModelScope.launch {
                 nextPlanSource.goalSummary.collect { summary ->
-                    _uiState.update { it.copy(showsWhatsNext = summary?.recoveringFromCycleId() == this@GoalRecapViewModel.cycleId) }
+                    val follows = summary?.recoveringFromCycleId() == this@GoalRecapViewModel.cycleId
+                    _uiState.update { it.copy(showsWhatsNext = follows && !fromPastPlans) }
                 }
             }
             load()
@@ -251,7 +267,7 @@ class GoalRecapViewModel internal constructor(
                     is ChoiceOutcome.Rejected -> done.copy(error = outcome.message)
                     is ChoiceOutcome.Failed -> done.copy(error = outcome.message)
                     // Goal-summary is refreshed, which hides the section.
-                    ChoiceOutcome.NotEligible, is ChoiceOutcome.Started -> done
+                    is ChoiceOutcome.NotEligible, is ChoiceOutcome.Started -> done
                 }
             }
         }
@@ -259,6 +275,25 @@ class GoalRecapViewModel internal constructor(
 
     private fun updateWhatsNext(transform: (WhatsNextState) -> WhatsNextState) {
         _uiState.update { it.copy(whatsNext = transform(it.whatsNext)) }
+    }
+
+    // MARK: - Share
+
+    /** Draws the share image and sends it to [shareImages]. */
+    fun share() {
+        val state = _uiState.value
+        if (state.share.preparing) return
+        val content = state.recap?.let { shareCardContent(it, state.unitSystem) } ?: return
+        _uiState.update { it.copy(share = ShareState(preparing = true)) }
+        viewModelScope.launch {
+            val uri = imageSource.create(content, cycleId)
+            _uiState.update { it.copy(share = ShareState(error = SHARE_FAILED.takeIf { uri == null })) }
+            if (uri != null) _shareImages.send(uri)
+        }
+    }
+
+    fun shareNotOpened() {
+        _uiState.update { it.copy(share = ShareState(error = SHARE_FAILED)) }
     }
 
     /** Hands a prompt to the chat tab; the screen then returns to Main. */
@@ -320,6 +355,10 @@ class GoalRecapViewModel internal constructor(
         409 -> "Your race result is already recorded."
         422 -> "We couldn't find that run. Pick another one."
         else -> "Something went wrong. Please try again."
+    }
+
+    companion object {
+        const val SHARE_FAILED = "We couldn't share your recap. Please try again."
     }
 }
 

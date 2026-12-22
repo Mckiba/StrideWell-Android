@@ -128,4 +128,23 @@ class GoalSummaryTest {
         assertTrue(summary.is_final_week == true)
         assertNull(summary.recapCompletion())
     }
+
+    @Test
+    fun recoveringFrom_isTheCompletedGoalOnly() {
+        val completed = decode(""", "cycle_id": "cyc_1", "cycle_kind": "recovery", "cycle_status": "completed" """)
+        assertEquals("cyc_1", completed.recoveringFromCycleId())
+
+        // After a goal is ended early, the summary describes the recovery cycle itself.
+        val ended = decode(""", "cycle_id": "cyc_2", "cycle_kind": "recovery", "cycle_status": "active", "completion": null """)
+        assertTrue(ended.isRecovering)
+        assertNull(ended.recoveringFromCycleId())
+    }
+
+    @Test
+    fun currentWeekNumber_countsFromOneAndStopsAtTheLastWeek() {
+        fun week(elapsed: Int) = decode().copy(weeks_elapsed = elapsed).currentWeekNumber()
+        assertEquals(1, week(0))
+        assertEquals(6, week(5))
+        assertEquals(10, week(10))
+    }
 }

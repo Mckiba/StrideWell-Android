@@ -31,6 +31,7 @@ import com.stridewell.app.ui.theme.StridewellTheme
 import com.stridewell.app.util.DateUtils
 import com.stridewell.app.util.FormatUtils
 import com.stridewell.app.util.UnitSystem
+import com.stridewell.app.util.phaseName
 import java.util.Date
 
 @Composable
@@ -39,7 +40,8 @@ fun WeekOverviewCard(
     weekRuns: List<Run>,
     monday: Date,
     unitSystem: UnitSystem,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    phaseLabel: String? = null
 ) {
     val cardColor = MaterialTheme.colorScheme.surface
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
@@ -55,13 +57,13 @@ fun WeekOverviewCard(
             .padding(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(
-                text = "Overview",
+                text = phaseName(phaseLabel) ?: "Overview",
+                modifier = Modifier.weight(1f),
                 style = overviewTitleStyle(),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = DateUtils.weekRangeLabel(monday),
                 style = overviewSubtitleStyle(),
@@ -135,10 +137,9 @@ private fun weekDistanceLabel(actualMeters: Double, plannedMeters: Double, unitS
 private fun overviewTitleStyle() = TextStyle(fontFamily = SofiaSansFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
 private fun overviewSubtitleStyle() = TextStyle(fontFamily = SofiaSansFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp)
 
-@Preview(showBackground = true)
 @Composable
-private fun WeekOverviewCardPreview() {
-    StridewellTheme {
+private fun WeekOverviewPreviewFrame(phaseLabel: String?, darkTheme: Boolean = false) {
+    StridewellTheme(darkTheme = darkTheme) {
         WeekOverviewCard(
             days = listOf(
                 PlanDay("2026-04-06", Workout(WorkoutType.easy, "Easy Run", target_distance_m = 8000.0)),
@@ -150,7 +151,24 @@ private fun WeekOverviewCardPreview() {
             ),
             monday = DateUtils.parse("2026-04-06") ?: Date(),
             unitSystem = UnitSystem.IMPERIAL,
-            modifier = Modifier.padding(Spacing.md)
+            modifier = Modifier.padding(Spacing.md),
+            phaseLabel = phaseLabel
         )
     }
 }
+
+@Preview(name = "Phase", showBackground = true)
+@Composable
+private fun WeekOverviewCardPreview() = WeekOverviewPreviewFrame(phaseLabel = "build")
+
+@Preview(name = "No phase", showBackground = true)
+@Composable
+private fun WeekOverviewCardNoPhasePreview() = WeekOverviewPreviewFrame(phaseLabel = null)
+
+@Preview(name = "Phase, dark")
+@Composable
+private fun WeekOverviewCardDarkPreview() = WeekOverviewPreviewFrame(phaseLabel = "taper", darkTheme = true)
+
+@Preview(name = "Longest phase, large font", showBackground = true, widthDp = 360, fontScale = 1.6f)
+@Composable
+private fun WeekOverviewCardLargeFontPreview() = WeekOverviewPreviewFrame(phaseLabel = "return_to_running")

@@ -121,4 +121,39 @@ class RecapRepositoryTest {
         assertEquals(1, server.requestCount)
         assertNull(planRepository.goalSummary.value)
     }
+
+    // MARK: - Past plans
+
+    private val pastPlansJson = """{"cycles":[{"cycle_id":"cyc_1","outcome_label":"Block complete","recap_status":"ready"}]}"""
+
+    @Test
+    fun pastPlans_asksForFinishedGoals() = runBlocking {
+        server.enqueue(json(pastPlansJson))
+        val result = repository.pastPlans() as ApiResult.Success
+        assertEquals("/cycles?status=completed", nextPath())
+        assertEquals("cyc_1", result.data.plans.single().cycle_id)
+        assertEquals(false, result.data.fromCache)
+    }
+
+    @Test
+    fun pastPlans_offlineServesTheSavedListUntilSignOut() = runBlocking {
+        server.enqueue(json(pastPlansJson))
+        repository.pastPlans()
+        server.shutdown()
+
+        val offline = repository.pastPlans() as ApiResult.Success
+        assertEquals("cyc_1", offline.data.plans.single().cycle_id)
+        assertEquals(true, offline.data.fromCache)
+
+        planRepository.reset()
+        assertEquals(0, (repository.pastPlans() as ApiResult.Error).status)
+    }
+
+    @Test
+    fun pastPlans_aServerErrorIsNotHiddenBehindTheSavedList() = runBlocking {
+        server.enqueue(json(pastPlansJson))
+        repository.pastPlans()
+        server.enqueue(json("""{"error":"Internal error"}""", code = 500))
+        assertEquals(ApiResult.Error(500, "Internal error"), repository.pastPlans())
+    }
 }

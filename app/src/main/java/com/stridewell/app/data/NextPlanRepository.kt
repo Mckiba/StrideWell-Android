@@ -4,6 +4,7 @@ import com.stridewell.app.api.ApiResult
 import com.stridewell.app.api.CyclesApi
 import com.stridewell.app.model.ConfirmNextPlanRequest
 import com.stridewell.app.model.ConfirmNextPlanResponse
+import com.stridewell.app.model.EndGoalResponse
 import com.stridewell.app.model.GoalSummary
 import com.stridewell.app.model.NextPlanChoiceResponse
 import com.stridewell.app.model.NextPlanRequest
@@ -12,12 +13,15 @@ import com.stridewell.app.model.PlanVersionResponse
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import retrofit2.Response
 
-/** What the "What's next" flow reads and records. */
+/** What the "What's next" and "Your goal" flow reads and records. */
 interface NextPlanSource {
     val goalSummary: StateFlow<GoalSummary?>
+    /** Emits once a new plan is in place, after confirming one or ending a goal. */
+    val planReplaced: Flow<Unit>
     suspend fun refreshGoalSummary()
     suspend fun choose(request: NextPlanRequest): ApiResult<NextPlanChoiceResponse>
     suspend fun status(): ApiResult<NextPlanStatusResponse>
@@ -25,9 +29,11 @@ interface NextPlanSource {
     suspend fun confirm(planVersionId: String): ApiResult<ConfirmNextPlanResponse>
     /** Brings today, the weeks and goal-summary up to date after [planVersionId] became the plan. */
     suspend fun reloadPlan(planVersionId: String)
+    /** Ends the active goal and brings the plan state up to date with the easy running plan. */
+    suspend fun endGoal(cycleId: String): ApiResult<EndGoalResponse>
 }
 
-/** The next goal after a completed one: choose, build, reveal and confirm. */
+/** The next goal, or a change to the current one: choose, build, reveal and confirm. */
 @Singleton
 class NextPlanRepository @Inject constructor(
     private val cyclesApi: CyclesApi,
@@ -35,6 +41,8 @@ class NextPlanRepository @Inject constructor(
 ) : NextPlanSource {
 
     override val goalSummary: StateFlow<GoalSummary?> = planRepository.goalSummary
+
+    override val planReplaced: Flow<Unit> = planRepository.planReplaced
 
     override suspend fun refreshGoalSummary() = planRepository.refreshGoalSummary()
 
@@ -56,6 +64,12 @@ class NextPlanRepository @Inject constructor(
     }
 
     override suspend fun reloadPlan(planVersionId: String) = planRepository.reloadForNewPlan(planVersionId)
+
+    override suspend fun endGoal(cycleId: String): ApiResult<EndGoalResponse> {
+        val result = safeCall { cyclesApi.endGoal(cycleId) }
+        if (result is ApiResult.Success) planRepository.reloadForNewPlan(result.data.plan_version_id)
+        return result
+    }
 
     private suspend fun <T> safeCall(call: suspend () -> Response<T>): ApiResult<T> {
         return try {

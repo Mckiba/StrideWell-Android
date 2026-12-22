@@ -1,6 +1,8 @@
 package com.stridewell.app.util
 
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -179,6 +181,32 @@ object DateUtils {
 
     /** Format a Date as YYYY-MM-DD. */
     fun format(date: Date): String = isoDate.format(date)
+
+    // MARK: - Calendar Days
+
+    /** The day of a YYYY-MM-DD string, also when a time follows it. */
+    fun parseDay(date: String?): LocalDate? =
+        date?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    /** "May 2" */
+    fun monthDay(day: LocalDate): String = day.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+
+    /** "May 2, 2027", or "December 13, 2026" with [month] "MMMM". */
+    fun monthDayYear(day: LocalDate, month: String = "MMM"): String =
+        day.format(DateTimeFormatter.ofPattern("$month d, yyyy", Locale.getDefault()))
+
+    /** "Oct 5 - Dec 13, 2026", or "Nov 2, 2026 - Jan 10, 2027" across years. One date when only one is known. */
+    fun dayRange(start: String?, end: String?, month: String = "MMM"): String? {
+        val from = parseDay(start)
+        val to = parseDay(end)
+        if (from == null || to == null) return (from ?: to)?.let { monthDayYear(it, month) }
+        val lead = if (from.year == to.year) {
+            from.format(DateTimeFormatter.ofPattern("$month d", Locale.getDefault()))
+        } else {
+            monthDayYear(from, month)
+        }
+        return "$lead - ${monthDayYear(to, month)}"
+    }
 
     // MARK: - Activity Periods
 

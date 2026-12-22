@@ -8,6 +8,7 @@ import com.stridewell.app.api.ApiResult
 import com.stridewell.app.api.PlanApi
 import com.stridewell.app.model.GoalSummary
 import com.stridewell.app.model.LatestDecisionResponse
+import com.stridewell.app.model.PastPlan
 import com.stridewell.app.model.PlanDay
 import com.stridewell.app.model.PlanVersionResponse
 import com.stridewell.app.model.PlanWeekResponse
@@ -22,8 +23,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -53,6 +57,8 @@ class PlanRepository @Inject constructor(
             stringPreferencesKey("plan_cached_weeks")
         private val KEY_CACHED_GOAL_JSON =
             stringPreferencesKey("plan_cached_goal")
+        private val KEY_CACHED_PAST_PLANS_JSON =
+            stringPreferencesKey("plan_cached_past_plans")
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     }
 
@@ -75,6 +81,10 @@ class PlanRepository @Inject constructor(
 
     private val _weekCache = MutableStateFlow<Map<String, PlanWeekResponse>>(emptyMap())
     val weekCache: StateFlow<Map<String, PlanWeekResponse>> = _weekCache.asStateFlow()
+
+    private val _planReplaced = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Emits once the state of a new plan is loaded after the athlete changed or ended a goal. */
+    val planReplaced: SharedFlow<Unit> = _planReplaced.asSharedFlow()
 
     /** plan_version_id every entry in [_weekCache] belongs to. A fetched week
      *  reporting a different version drops the whole cache as stale. */
@@ -170,13 +180,16 @@ class PlanRepository @Inject constructor(
 
     /**
      * Reloads today, this week, next week and goal-summary after [planVersionId] became the
-     * athlete's plan. The change is the athlete's own, so it is marked seen.
+     * athlete's plan. The change is the athlete's own, so it is marked seen. Without an id, the
+     * version of the reloaded week is used.
      */
-    suspend fun reloadForNewPlan(planVersionId: String): Unit = coroutineScope {
+    suspend fun reloadForNewPlan(planVersionId: String?): Unit = coroutineScope {
         _weekCache.value = emptyMap()
         weekCacheVersionId = planVersionId
-        _currentPlanVersionId.value = planVersionId
-        markPlanChangeSeen(planVersionId)
+        if (planVersionId != null) {
+            _currentPlanVersionId.value = planVersionId
+            markPlanChangeSeen(planVersionId)
+        }
 
         val thisMonday = DateUtils.mondayOfWeek(containing = Date())
         val todayResult = async { today() }
@@ -185,12 +198,26 @@ class PlanRepository @Inject constructor(
         val goalResult = async { goalSummary() }
 
         (todayResult.await() as? ApiResult.Success)?.let { _todayPlanDay.value = it.data }
-        (thisWeekResult.await() as? ApiResult.Success)?.let { setWeekData(it.data) }
+        (thisWeekResult.await() as? ApiResult.Success)?.let {
+            setWeekData(it.data)
+            if (planVersionId == null) markPlanChangeSeen()
+        }
         (nextWeekResult.await() as? ApiResult.Success)?.let { cacheWeek(it.data) }
         when (val result = goalResult.await()) {
             is ApiResult.Success -> _goalSummary.value = result.data
             is ApiResult.Error -> if (result.status == 404) _goalSummary.value = null
         }
+        _planReplaced.tryEmit(Unit)
+    }
+
+    suspend fun savePastPlans(plans: List<PastPlan>) {
+        dataStore.edit { it[KEY_CACHED_PAST_PLANS_JSON] = json.encodeToString(plans) }
+    }
+
+    /** The list from the last successful load, or null when there is none. */
+    suspend fun savedPastPlans(): List<PastPlan>? {
+        val stored = dataStore.data.first()[KEY_CACHED_PAST_PLANS_JSON] ?: return null
+        return runCatching { json.decodeFromString<List<PastPlan>>(stored) }.getOrNull()
     }
 
     /** Shows or hides the home goal widget for [cycleId] without a network round trip. */
@@ -249,6 +276,7 @@ class PlanRepository @Inject constructor(
                 prefs.remove(KEY_CACHED_TODAY_JSON)
                 prefs.remove(KEY_CACHED_WEEKS_JSON)
                 prefs.remove(KEY_CACHED_GOAL_JSON)
+                prefs.remove(KEY_CACHED_PAST_PLANS_JSON)
             }
         }
     }
