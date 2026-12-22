@@ -65,6 +65,7 @@ import com.stridewell.app.ui.theme.WarningBadgeLight
 import com.stridewell.app.ui.theme.WarningContainerDark
 import com.stridewell.app.ui.theme.WarningContainerLight
 import com.stridewell.app.util.UnitSystem
+import com.stridewell.app.util.phaseName
 
 @Composable
 fun PlanRevealScreen(
@@ -250,11 +251,12 @@ internal fun PlanRevealContent(
         ) {
             item { PlanRevealHeader(title = title, onClose = onClose) }
 
-            if (plan.coaching_notes != null || plan.phase_label != null) {
+            val phase = phaseName(plan.phase_label)
+            if (plan.coaching_notes != null || phase != null) {
                 item {
                     CoachCard(
                         notes = plan.coaching_notes,
-                        phaseLabel = plan.phase_label
+                        phase = phase
                     )
                 }
             }
@@ -313,7 +315,7 @@ private fun PlanRevealHeader(title: String, onClose: (() -> Unit)?) {
 @Composable
 private fun CoachCard(
     notes: String?,
-    phaseLabel: String?
+    phase: String?
 ) {
     Column(
         modifier = Modifier
@@ -325,8 +327,12 @@ private fun CoachCard(
             .padding(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (phaseLabel != null) {
-            PhaseBadge(phaseLabel)
+        if (phase != null) {
+            Text(
+                text = phase,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
         if (notes != null) {
             Text(
@@ -336,21 +342,6 @@ private fun CoachCard(
             )
         }
     }
-}
-
-@Composable
-private fun PhaseBadge(label: String) {
-    Text(
-        text = label.replace('_', ' ').replaceFirstChar { it.uppercase() },
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .background(
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(999.dp)
-            )
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-    )
 }
 
 @Composable
@@ -458,12 +449,35 @@ private fun PlanRevealContentPreview() {
     }
 }
 
+@Composable
+private fun CoachCardPreviewFrame(notes: String?, phase: String?, darkTheme: Boolean = false) {
+    StridewellTheme(darkTheme = darkTheme) {
+        Box(
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.background)
+                .padding(Spacing.md)
+        ) { CoachCard(notes = notes, phase = phaseName(phase)) }
+    }
+}
+
+@Preview(name = "Coach notes with a phase")
+@Composable
+private fun CoachCardPreview() = CoachCardPreviewFrame(previewPlan.coaching_notes, "base")
+
+@Preview(name = "Coach notes with a phase, dark")
+@Composable
+private fun CoachCardDarkPreview() = CoachCardPreviewFrame(previewPlan.coaching_notes, "return_to_running", darkTheme = true)
+
+@Preview(name = "Phase only, large font", fontScale = 1.6f)
+@Composable
+private fun CoachCardPhaseOnlyPreview() = CoachCardPreviewFrame(notes = null, phase = "general_fitness")
+
 internal val previewPlan = PlanVersionResponse(
     plan_version_id = "pv_preview",
     source = PlanSource.architect,
     start_date = "2026-04-06",
     horizon_days = 7,
-    phase_label = "base_building",
+    phase_label = "base",
     coaching_notes = "We're starting with a gentle base-building phase to establish your aerobic foundation before adding intensity.",
     rationale_bullets = listOf(
         "Your recent training suggests a stable aerobic base.",

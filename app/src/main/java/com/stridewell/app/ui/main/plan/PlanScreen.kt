@@ -151,7 +151,8 @@ fun PlanScreen(
                                 days = uiState.displayedWeek?.days.orEmpty(),
                                 weekRuns = uiState.weekRuns,
                                 monday = uiState.selectedMonday,
-                                unitSystem = uiState.unitSystem
+                                unitSystem = uiState.unitSystem,
+                                phaseLabel = uiState.displayedWeek?.phase_label
                             )
                         }
 
@@ -204,22 +205,19 @@ fun PlanScreen(
                             }
                         }
 
-                        val week = uiState.displayedWeek
-                        if (week != null && (week.phase_label != null || week.coaching_notes != null)) {
+                        val coachingNotes = uiState.displayedWeek?.coaching_notes
+                        if (!coachingNotes.isNullOrBlank()) {
                             item {
                                 androidx.compose.material3.Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     tonalElevation = 2.dp,
                                     shadowElevation = 2.dp
                                 ) {
-                                    Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                        week.phase_label?.let {
-                                            Text(it.replace("_", " ").replaceFirstChar { c -> c.uppercase() }, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        week.coaching_notes?.let {
-                                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
+                                    Text(
+                                        text = coachingNotes,
+                                        modifier = Modifier.padding(Spacing.md),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
