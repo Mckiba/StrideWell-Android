@@ -47,7 +47,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.TextUnit
@@ -63,6 +62,7 @@ import com.stridewell.app.model.NextChoice
 import com.stridewell.app.model.NextPlanRequest
 import com.stridewell.app.ui.components.CenteredProgress
 import com.stridewell.app.ui.components.PrimaryButton
+import com.stridewell.app.ui.components.TimeFields
 import com.stridewell.app.ui.main.nextplan.NextPlanViewModel.Event
 import com.stridewell.app.ui.main.nextplan.NextPlanViewModel.Stage
 import com.stridewell.app.ui.onboarding.PlanBuildingContent
@@ -368,11 +368,12 @@ private fun RaceGoalPage(
 
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     FieldLabel("Target time (optional)")
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        TimeField(form.hours, { v -> onUpdate { it.copy(hours = v.digitsOnly(2)) } }, "Hours", Modifier.weight(1f))
-                        TimeField(form.minutes, { v -> onUpdate { it.copy(minutes = v.digitsOnly(2)) } }, "Minutes", Modifier.weight(1f))
-                        TimeField(form.seconds, { v -> onUpdate { it.copy(seconds = v.digitsOnly(2)) } }, "Seconds", Modifier.weight(1f))
-                    }
+                    TimeFields(
+                        form.hours, form.minutes, form.seconds,
+                        onHoursChange = { v -> onUpdate { it.copy(hours = v) } },
+                        onMinutesChange = { v -> onUpdate { it.copy(minutes = v) } },
+                        onSecondsChange = { v -> onUpdate { it.copy(seconds = v) } }
+                    )
                     if (goalTime == GoalTime.Invalid) {
                         Text(
                             text = GOAL_TIME_HINT,
@@ -439,20 +440,6 @@ private fun FixedRow(label: String, value: String) {
         )
     }
 }
-
-@Composable
-private fun TimeField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
-    )
-}
-
-private fun String.digitsOnly(maxLength: Int): String = filter(Char::isDigit).take(maxLength)
 
 @Composable
 private fun FieldLabel(text: String) {
