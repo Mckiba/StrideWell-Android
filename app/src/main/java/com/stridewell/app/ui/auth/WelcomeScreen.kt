@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -227,7 +228,7 @@ private fun SocialButton(
         onClick  = { if (!isLoading) onClick() },
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp),
+            .heightIn(min = 54.dp),
         enabled  = !isLoading,
         shape    = RoundedCornerShape(CornerRadius.bubble),
         colors   = ButtonDefaults.outlinedButtonColors(
@@ -235,7 +236,7 @@ private fun SocialButton(
             contentColor   = contentColor
         ),
         border          = border ?: BorderStroke(0.dp, Color.Transparent),
-        contentPadding  = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.md)
+        contentPadding  = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.sm)
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

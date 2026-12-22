@@ -3,6 +3,7 @@ package com.stridewell.app.ui.components
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,7 +37,7 @@ fun PrimaryButton(
         onClick = { if (!isLoading) onClick() },
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp),
+            .heightIn(min = 54.dp),
         enabled = enabled && !isLoading,
         shape = RoundedCornerShape(CornerRadius.bubble),
         colors = ButtonDefaults.buttonColors(
@@ -45,7 +46,7 @@ fun PrimaryButton(
             disabledContainerColor = backgroundColor.copy(alpha = 0.35f),
             disabledContentColor   = contentColor.copy(alpha = 0.5f)
         ),
-        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.md)
+        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.sm)
     ) {
         if (isLoading) {
             CircularProgressIndicator(
@@ -78,7 +79,7 @@ fun SecondaryButton(
         onClick = { if (!isLoading) onClick() },
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp),
+            .heightIn(min = 54.dp),
         enabled = enabled && !isLoading,
         shape = RoundedCornerShape(CornerRadius.bubble),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -89,7 +90,7 @@ fun SecondaryButton(
             width = 1.dp,
             color = if (enabled) contentColor.copy(alpha = 0.6f) else contentColor.copy(alpha = 0.2f)
         ),
-        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.md)
+        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.sm)
     ) {
         if (isLoading) {
             CircularProgressIndicator(
