@@ -49,6 +49,7 @@ import com.stridewell.app.ui.background.heatmap.HeatmapBackgroundView
 import com.stridewell.app.ui.background.heatmap.HeatmapViewModel
 import com.stridewell.app.ui.background.weather.StormOverlayView
 import com.stridewell.app.ui.background.weather.WeatherViewModel
+import com.stridewell.app.ui.components.isLargeText
 import com.stridewell.app.ui.theme.Spacing
 import com.stridewell.app.util.AppTheme
 import com.stridewell.app.util.UnitSystem
@@ -377,6 +378,7 @@ private fun TrainingPreferencesSection(
         SettingsDescriptionRow(
             label       = "Units",
             description = "Distance and pace display",
+            wideControl = true,
             trailing    = {
                 SingleChoiceSegmentedButtonRow {
                     listOf("km", "mi").forEachIndexed { index, text ->
@@ -401,13 +403,15 @@ private fun TrainingPreferencesSection(
         SettingsDescriptionRow(
             label       = "Appearance",
             description = "App colour scheme",
+            wideControl = true,
             trailing    = {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth(0.6f)) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth(if (isLargeText()) 1f else 0.67f)) {
                     listOf("Device", "Light", "Dark").forEachIndexed { index, text ->
                         SegmentedButton(
                             selected = uiState.appTheme.ordinal == index,
                             onClick  = { viewModel.onAppThemeChanged(AppTheme.entries[index]) },
                             shape    = SegmentedButtonDefaults.itemShape(index, 3),
+                            icon     = {},
                             label    = { Text(text) }
                         )
                     }
@@ -549,6 +553,7 @@ private fun CoachingNotificationsSection(
         SettingsDescriptionRow(
             label = "Timezone",
             description = "Used for quiet hours delivery",
+            wideControl = true,
             trailing = {
                 Text(
                     text = uiState.proactiveTimezone,
@@ -744,31 +749,41 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
     }
 }
 
-/** Row: [VStack(title, description) weight=1] [trailing control]. Text never wraps. */
+/** Label over its description, one line each. Both wrap at large text. */
+@Composable
+private fun SettingsRowText(label: String, description: String, modifier: Modifier = Modifier) {
+    val maxLines = if (isLargeText()) Int.MAX_VALUE else 1
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        Text(
+            text     = description,
+            style    = MaterialTheme.typography.bodySmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Label and description with a trailing control. A [wideControl] moves below the text when the text is large. */
 @Composable
 private fun SettingsDescriptionRow(
     label: String,
     description: String,
+    wideControl: Boolean = false,
     trailing: @Composable () -> Unit = {}
 ) {
-    Row(
-        modifier          = Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier            = Modifier.weight(1f).padding(end = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                text     = description,
-                style    = MaterialTheme.typography.bodySmall,
-                color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    val padding = Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm)
+    if (wideControl && isLargeText()) {
+        Column(modifier = padding, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            SettingsRowText(label, description)
+            trailing()
         }
-        trailing()
+    } else {
+        Row(modifier = padding, verticalAlignment = Alignment.CenterVertically) {
+            SettingsRowText(label, description, Modifier.weight(1f).padding(end = Spacing.sm))
+            trailing()
+        }
     }
 }
 
@@ -787,19 +802,7 @@ private fun SettingsToggleRow(
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier            = Modifier.weight(1f).padding(end = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                text     = description,
-                style    = MaterialTheme.typography.bodySmall,
-                color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        SettingsRowText(label, description, Modifier.weight(1f).padding(end = Spacing.sm))
         Switch(
             checked = checked,
             onCheckedChange = if (enabled) onToggle else null,
@@ -824,21 +827,7 @@ private fun SettingsTimeRow(
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        SettingsRowText(label, description, Modifier.weight(1f).padding(end = Spacing.sm))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
