@@ -2,8 +2,6 @@ package com.stridewell.app.ui.onboarding.guided
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,6 +13,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -59,7 +60,7 @@ fun GuidedScreenScaffold(
 }
 
 /**
- * Full-bleed photo under a dark scrim, with [title] pinned to the top. Shared with the next-race form,
+ * Full-bleed photo with [title] pinned to the top over a dark fade. Shared with the next-race form,
  * which passes [titleTopInset] to keep the title clear of its back button.
  */
 @Composable
@@ -70,11 +71,6 @@ internal fun BoxScope.GuidedBackdrop(title: String, @DrawableRes imageRes: Int, 
         contentDescription = null,
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Crop
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.28f))
     )
     Text(
         text = title,
@@ -87,8 +83,30 @@ internal fun BoxScope.GuidedBackdrop(title: String, @DrawableRes imageRes: Int, 
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
+            .titleFade()
             .statusBarsPadding()
             .padding(top = titleTopInset)
-            .padding(horizontal = Spacing.sm, vertical = Spacing.lg)
+            .padding(horizontal = Spacing.sm)
+            .padding(top = Spacing.lg)
+    )
+}
+
+/** How far the fade reaches below the title. */
+private val TITLE_FADE_HEIGHT = 150.dp
+
+/** Darkens the photo behind the title so white text stays readable, then fades out below it. */
+private fun Modifier.titleFade() = drawBehind {
+    val fade = TITLE_FADE_HEIGHT.toPx()
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.5f),
+            0.25f to Color.Black.copy(alpha = 0.42f),
+            0.5f to Color.Black.copy(alpha = 0.25f),
+            0.75f to Color.Black.copy(alpha = 0.08f),
+            1f to Color.Transparent,
+            startY = size.height,
+            endY = size.height + fade
+        ),
+        size = Size(size.width, size.height + fade)
     )
 }
