@@ -7,9 +7,6 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
-val googleMapsStaticApiKey =
-    (project.findProperty("GOOGLE_MAPS_STATIC_API_KEY") as String?) ?: "AIzaSyCPkTIFGiek4UUaEKDV-mVDgEBGRnys45s"
-
 // Mapbox public access token (PK). Read from local.properties / ~/.gradle/gradle.properties
 // or the MAPBOX_PUBLIC_TOKEN env var. Empty string is a soft-fail: the SDK will fail to
 // authenticate at runtime, but the app will still build (matches iOS behaviour where
@@ -49,7 +46,6 @@ android {
             buildConfigField("String", "APPLE_CLIENT_ID",      "\"com.stridewell.service\"")
             // Backend relay receives Apple's form_post then redirects to this deep link
             buildConfigField("String", "APPLE_REDIRECT_URI",   "\"stridewell://oauth/apple/callback\"")
-            buildConfigField("String", "GOOGLE_MAPS_STATIC_API_KEY", "\"AIzaSyCPkTIFGiek4UUaEKDV-mVDgEBGRnys45s\"")
             buildConfigField("String", "MAPBOX_PUBLIC_TOKEN",        "\"pk.eyJ1IjoibWNraWJhIiwiYSI6ImNtb2h2cXMyOTAwM3oycm9haDgwODEzcngifQ.dZUOWGebonQxa6xP2VDUmA\"")
         }
         release {
@@ -64,7 +60,6 @@ android {
             buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"72822339247-i0ipmfttf7msj38jeknvguedarcjq0tg.apps.googleusercontent.com\"")
             buildConfigField("String", "APPLE_CLIENT_ID",      "\"com.stridewell.service\"")
             buildConfigField("String", "APPLE_REDIRECT_URI",   "\"stridewell://oauth/apple/callback\"")
-            buildConfigField("String", "GOOGLE_MAPS_STATIC_API_KEY", "\"AIzaSyCPkTIFGiek4UUaEKDV-mVDgEBGRnys45s\"")
             buildConfigField("String", "MAPBOX_PUBLIC_TOKEN",        "\"pk.eyJ1IjoibWNraWJhIiwiYSI6ImNtb2h2cXMyOTAwM3oycm9haDgwODEzcngifQ.dZUOWGebonQxa6xP2VDUmA\"")
         }
     }
