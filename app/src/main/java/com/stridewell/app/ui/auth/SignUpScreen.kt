@@ -114,7 +114,8 @@ private fun SignUpContent(
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Text(
                 text  = "Let\u2019s get you started!",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
             )
             Text(
                 text  = "It\u2019s quick and easy.",
