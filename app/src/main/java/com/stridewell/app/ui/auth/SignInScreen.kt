@@ -113,7 +113,8 @@ fun SignInScreen(
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Text(
                 text  = "Welcome Back",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
             )
             Text(
                 text  = "Please sign in to continue.",
