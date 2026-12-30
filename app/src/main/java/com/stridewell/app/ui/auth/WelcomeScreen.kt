@@ -51,6 +51,7 @@ import com.stridewell.app.ui.theme.CornerRadius
 import com.stridewell.app.ui.theme.Spacing
 import com.stridewell.app.ui.theme.StridewellTheme
 import com.stridewell.app.util.AppleOAuthHelper
+import com.stridewell.app.util.LegalLinks
 
 /**
  * Landing screen for unauthenticated users.
@@ -200,7 +201,7 @@ private fun WelcomeContent(
 
                 // Terms
                 Text(
-                    text      = "By continuing, you agree to our Terms & Privacy Policy",
+                    text      = LegalLinks.notice("By continuing"),
                     fontSize  = 11.sp,
                     color     = Color.White.copy(alpha = 0.35f),
                     textAlign = TextAlign.Center,

@@ -48,6 +48,7 @@ import com.stridewell.app.ui.components.PrimaryButton
 import com.stridewell.app.ui.theme.CornerRadius
 import com.stridewell.app.ui.theme.Spacing
 import com.stridewell.app.ui.theme.StridewellTheme
+import com.stridewell.app.util.LegalLinks
 
 /**
  * Registration screen
@@ -234,7 +235,7 @@ private fun SignUpContent(
 
         // Terms footer
         Text(
-            text      = "By creating an account, you agree to our Terms and Privacy Policy.",
+            text      = LegalLinks.notice("By creating an account"),
             style     = MaterialTheme.typography.labelMedium,
             color     = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier  = Modifier
